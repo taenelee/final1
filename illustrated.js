@@ -32,9 +32,24 @@ let viewWidth=0,viewHeight=0,viewTop=0,artRise=0,copyTop=0;
 let fear=false,reverseAnchor=null,pending=false,resetting=false,scale=1,offsetX=0,offsetY=0,lastDistance=0;
 const unit=()=>innerHeight*1.95;
 const pace=[{distance:0,time:-INTRO_OFFSET}];
+// Add scroll room around story cuts without shifting the artwork's authored cue points.
+const breathingRoom=[
+  ...Array.from({length:9},(_,i)=>[i+1-.07,i+1+.07,1.1]),
+  ...Array.from({length:9},(_,i)=>[i+.455,i+.545,.9]),
+  [5+1/3-.04,5+1/3+.04,.65],
+  [5+2/3-.04,5+2/3+.04,.65]
+];
+const paceCuts=breathingRoom.flatMap(([start,end])=>[start,end]).sort((a,b)=>a-b);
 function addPace(time,rate=1){
-  const previous=pace.at(-1);
-  pace.push({time,distance:previous.distance+(time-previous.time)*rate});
+  const from=pace.at(-1).time;
+  const stops=paceCuts.filter(cut=>cut>from&&cut<time);
+  for(const stop of [...stops,time]){
+    const previous=pace.at(-1);
+    const middle=(stop+previous.time)/2;
+    const allowance=breathingRoom.reduce((sum,[start,end,extra])=>
+      middle>start&&middle<end?sum+extra:sum,0);
+    pace.push({time:stop,distance:previous.distance+(stop-previous.time)*(rate+allowance)});
+  }
 }
 for(let next=1;next<=9;next++){
   addPace(next-.39);
@@ -577,7 +592,7 @@ const snow=document.createElement('div');
 snow.className='snow-layer';
 el('weather').append(rain,snow);
 function weather(t){
-  const rainOpacity=1-smooth(phase(t,.8,1.1));
+  const rainOpacity=1-smooth(phase(t,4-SCENE_EDGE,4+SCENE_EDGE));
   const snowOpacity=smooth(phase(t,6.1,6.42))*(1-smooth(phase(t,6.92,7.18)));
   rain.hidden=rainOpacity===0;
   snow.hidden=snowOpacity===0;
@@ -687,10 +702,10 @@ function render(){
       narrative.textContent=line;
       copyHeight=null;
     }
-    const textFade=smooth(clamp(Math.min(p,1-p)/.14))
+    const textFade=smooth(phase(Math.min(p,1-p),.025,.14))
       *(!fear&&i>=4?smooth(phase(p,.13,.30)):1)
       *(!fear&&i>=3&&i<8?1-smooth(phase(p,.80,.91)):1);
-    const beatFade=lines.length===1?1:smooth(clamp(Math.min(within,1-within)/.18));
+    const beatFade=lines.length===1?1:smooth(phase(Math.min(within,1-within),.045,.18));
     narrative.style.opacity=String(textFade*beatFade);
     narrative.dataset.scene=String(i);
     narrative.dataset.beat=String(beat+1);
