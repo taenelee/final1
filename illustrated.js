@@ -21,14 +21,14 @@ const frameTimes={1:[-INTRO_OFFSET,.2,.6,.95,1.35,1.95,3.1,3.45,3.8],2:[4.04,4.3
 const GIRLS=new Set([98,99,100,101,102,110,115,129,146,147,148,150,151]);
 const MEN=new Set([94,95,104,111,138,139,140]);
 const BACKGROUNDS=new Set([103,107,108,109,116,133,134,135,145]);
-const clearBackdrops=new Set([133,134,145]);
+const clearBackdrops=new Set([103,107,133,134,145]);
 const walkingArt=new Set([99,102,115,129,148]);
 const slots=new Map(),backdrops=new Map(),frames={};
 const sceneTrack=document.createElement('div');
 sceneTrack.id='scene-track';
 el('world').prepend(sceneTrack);
 const cameraEase=globalThis.gsap?.parseEase('sine.inOut')||smooth;
-let viewWidth=0,viewHeight=0,copyTop=0,captionInset=0;
+let viewWidth=0,viewHeight=0,copyTop=0,captionInset=0,captionClearance=0;
 let fear=false,reverseAnchor=null,pending=false,resetting=false,scale=1,offsetX=0,offsetY=0,lastDistance=0;
 const unit=()=>innerHeight*1.95;
 const pace=[{distance:0,time:-INTRO_OFFSET}];
@@ -442,11 +442,18 @@ function updateMeeting(progress,hero,man){
   setOpacity(meetingHeart,smooth(phase(progress,0,.13))*(1-smooth(phase(progress,.85,1))));
 }
 
+const artworkScale=.86;
+function fittedArtwork(width,height){
+  const minimumSpace=Math.max(height*.55,height-captionClearance);
+  return Math.min(width/W,height/H,minimumSpace/(H*.91))*artworkScale;
+}
+function artworkTop(zoom,width,height){
+  const openSpace=height-H*zoom;
+  const preferredTop=openSpace*(width<=700?.39:.8);
+  return Math.max(preferredTop,captionClearance-H*zoom*.075);
+}
 function doorwayCamera(t,width,height){
-  return {
-    weight:smooth(phase(t,8.24,8.8)),
-    zoom:Math.min(width/W,height/H)
-  };
+  return {weight:smooth(phase(t,8.24,8.8)),zoom:fittedArtwork(width,height)};
 }
 
 function drawScene(t){
@@ -471,24 +478,24 @@ function drawScene(t){
     lastRoomX=roomX;
   }
   const width=viewWidth,height=viewHeight;
-  const artHeight=height;
-  scale=Math.min(width/W,artHeight/H);
+  const fit=fittedArtwork(width,height);
+  scale=fit;
   let focus=W/2;
   if(width<=700){
-    scale=Math.max(scale,artHeight*.70/H);
+    scale=Math.max(scale,height*.52/H);
     if(hero){focus=hero.x+hero.w*.54;if(man)focus=mix(focus,man.x+man.w*.5,.4*(man.alpha??1));}
     if(phone)focus=mix(focus,phone.x+roomX+phone.w*.5,.5*scenePresence(t,4));
     const signalFocus=smooth(phase(t,4.54,4.72))*(1-smooth(phase(t,4.76,5.12)));
     focus=mix(focus,3060,signalFocus);
     focus=mix(focus,2750,.4*scenePresence(t,5));
     focus=mix(focus,2600,.3*scenePresence(t,8));
-    focus=clamp(focus,width/(2*scale),W-width/(2*scale));
+    focus=scale<=width/W?W/2:clamp(focus,width/(2*scale),W-width/(2*scale));
   }
   const parkWeight=scenePresence(t,6);
   if(parkWeight){
     // Fit the clock on the left and the incoming actor on the right together.
     if(width<=700){
-      scale=mix(scale,Math.min(width/W,artHeight/H),parkWeight);
+      scale=mix(scale,fit,parkWeight);
       focus=mix(focus,W/2,parkWeight);
       focus=clamp(focus,Math.min(W/2,width/(2*scale)),Math.max(W/2,W-width/(2*scale)));
     }
@@ -501,8 +508,7 @@ function drawScene(t){
   scale=mix(scale,door.zoom,door.weight);
   focus=mix(focus,W/2,door.weight);
   offsetX=width/2-focus*scale;
-  const verticalSpace=artHeight-H*scale;
-  offsetY=width<=700?verticalSpace*mix(1,.5,Math.max(parkWeight,door.weight)):verticalSpace*.5;
+  offsetY=artworkTop(scale,width,height);
   const nightTransition=Boolean(b&&(scene.from===4||scene.to===4));
   const travel=reduced?0:height/scale*(nightTransition?.18:1);
   for(const [section,{panel}] of backdrops){
@@ -767,6 +773,9 @@ function measureView(){
   viewHeight=viewport.clientHeight;
   copyTop=el('copy-pane').offsetTop;
   captionInset=parseFloat(getComputedStyle(storyCopy).marginTop)||0;
+  const lineHeight=parseFloat(getComputedStyle(el('narrative')).lineHeight)||26;
+  const lines=viewWidth<=350?4:viewWidth<=700?3:viewWidth<950?2:1;
+  captionClearance=copyTop+captionInset+lineHeight*lines+28;
   bubbleMetrics=null;
 }
 function resize(){measureView();el('scroll-space').style.height=(length*unit()+innerHeight)+'px';const top=lastDistance*unit();scrollTrigger?.refresh();seek(top);requestRender();}

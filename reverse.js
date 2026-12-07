@@ -160,10 +160,9 @@ const reverseVisual=(()=>{
   }
 
   function draw(t,width,height){
-    const door=doorwayCamera(t,width,height);
-    const zoom=mix(Math.min(width/artWidth,height/artHeight),door.zoom,door.weight);
+    const zoom=fittedArtwork(width,height);
     const left=(width-artWidth*zoom)/2;
-    const top=(height-artHeight*zoom)/2;
+    const top=artworkTop(zoom,width,height);
     const boundary=boundaries.slice(1,-1).findIndex(value=>Math.abs(t-value)<edge);
     const selected=Math.min(scenes.length-1,boundaries.slice(1,-1).filter(value=>t>=value).length);
     const crossing=boundary>=0;
