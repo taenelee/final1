@@ -57,9 +57,7 @@ h1 br{display:none}
 #scene-track{position:absolute;inset:0;z-index:-2;will-change:transform}
 .scene-panel{position:absolute;left:-3840px;width:11520px;overflow:hidden;contain:paint;pointer-events:none}
 .scene-panel-art{position:absolute;left:3840px;width:3840px;height:2160px}
-/* Preserve the combined coverage when two transparent sprite poses overlap. */
-.art-slot:not(.backdrop) .art-crop{isolation:isolate}
-.art-slot:not(.backdrop) img{mix-blend-mode:plus-lighter}
+.walking-sprite{position:absolute;inset:0;width:100%;height:100%;user-select:none;pointer-events:none}
 
 .scene-edge{position:absolute;inset:0 0 auto;z-index:50;pointer-events:none}
 

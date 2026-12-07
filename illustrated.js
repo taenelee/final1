@@ -98,11 +98,21 @@ function ensureSlot(role){
   node.append(crop);
   if(sharedActors.has(role))el('world').append(node);
   else ensurePanel(Number(role.split('-')[0])).art.append(node);
-  const state={node,crop,images:new Map(),pose:null};slots.set(role,state);return state;
+  const state={node,crop,images:new Map(),ready:new Set(),pose:null};slots.set(role,state);
+  return state;
 }
 function sprite(slot,art){
   if(slot.images.has(art))return slot.images.get(art);
-  const img=document.createElement('img');img.src='assets/art-'+art+'.png';img.alt='';img.draggable=false;img.decoding='sync';img.style.opacity='0';img.dataset.artwork=String(art);slot.crop.append(img);slot.images.set(art,img);return img;
+  const img=document.createElement('img');
+  img.alt='';img.draggable=false;img.decoding='async';img.style.opacity='0';
+  img.dataset.artwork=String(art);img.src='assets/art-'+art+'.png';
+  slot.crop.append(img);slot.images.set(art,img);
+  img.decode().then(()=>{
+    slot.ready.add(art);
+    slot.dirty=true;
+    requestRender();
+  }).catch(()=>{});
+  return img;
 }
 for(const [section,maps] of Object.entries(frames)){
   for(const frame of maps)for(const [role,n] of Object.entries(frame)){
@@ -111,9 +121,6 @@ for(const [section,maps] of Object.entries(frames)){
 }
 sprite(ensureSlot('heroine'),115);
 sprite(ensureSlot('1-background'),116);
-for(const slot of slots.values()){
-  for(const img of slot.images.values())img.decode().catch(()=>{});
-}
 const fullCrop=[[1,0,0],[0,1,0]];
 const variants=n=>n.variants||[{art:n.art,crop:n.crop,weight:1}];
 function lerpPose(a,b,p,wideFade=false){
@@ -141,14 +148,14 @@ function lerpPose(a,b,p,wideFade=false){
 }
 // Footfalls advance with scroll distance. The artwork follows a separate smooth path.
 const walks={
-  1:{heroine:{start:0,end:3,cycle:[102,100,102,101],reverse:[115,146,115,147],stride:465}},
-  3:{heroine:{start:0,end:2,cycle:[129],stride:410}},
+  1:{heroine:{start:0,end:3,art:102,stride:465}},
+  3:{heroine:{start:0,end:2,art:129,stride:410}},
   4:{'single-man':{start:1,end:5,cycle:[138,139,140,139],stride:470}},
   5:{
-    heroine:{start:0,end:4,cycle:[148,146,148,147],stride:450},
+    heroine:{start:0,end:4,art:148,stride:450},
     'single-man':{start:0,end:4,cycle:[138,139,140,139],stride:440}
   },
-  6:{heroine:{start:0,end:5,cycle:[148,146,148,147],stride:450}}
+  6:{heroine:{start:0,end:5,art:148,stride:450}}
 };
 function walkCoordinate(axis,keys,maps,i,role,walk,p){
   const before=i-1,after=i;
@@ -176,20 +183,17 @@ function walkPose(section,role,t,keys,maps,i,pose){
   const y=walkCoordinate('y',keys,maps,i,role,walk,p);
   if(reduced)return {...pose,x,y};
 
-  const cycle=fear&&walk.reverse?walk.reverse:walk.cycle;
-  const step=footfall*cycle.length;
-  const stepIndex=Math.floor(step);
-  const blend=smooth(step-stepIndex);
-  const rest=progress<.5?first:last;
-  const bob=(1-Math.cos(footfall*Math.PI*4))*.5*10*amount;
-  return {
-    ...pose,x,y:y-bob,
-    variants:[
-      {art:rest.art,crop:rest.crop,weight:1-amount},
-      {art:cycle[stepIndex%cycle.length],crop:null,weight:amount*(1-blend)},
-      {art:cycle[(stepIndex+1)%cycle.length],crop:null,weight:amount*blend}
-    ]
-  };
+  const bob=(1-Math.cos(footfall*Math.PI*4))*.5*7*amount;
+  if(walk.art){
+    const art=progress>=.93?last.art:walk.art;
+    const swing=Math.sin(footfall*Math.PI*2)*amount;
+    return {...pose,art,variants:null,crop:null,x,y:y-bob,legs:{art,swing}};
+  }
+
+  const step=footfall*walk.cycle.length;
+  const index=Math.round(step)%walk.cycle.length;
+  const art=progress<.05?first.art:progress>=.93?last.art:walk.cycle[index];
+  return {...pose,art,variants:null,crop:null,x,y:y-bob};
 }
 function sample(section,t){
   const keys=frameTimes[section],maps=frames[section];
@@ -217,40 +221,90 @@ function artworkFor(role,art){
   if(fear&&role==='heroine'&&[100,101,102].includes(art))return 115;
   return art;
 }
+// Transform one opaque drawing in place. Only the skirt-to-shoe region moves.
+function drawLegs(slot,img,art,swing){
+  if(!slot.canvas){
+    const canvas=document.createElement('canvas');
+    canvas.width=600;canvas.height=1000;canvas.className='walking-sprite';
+    const context=canvas.getContext('2d');
+    if(!context)return false;
+    slot.crop.append(canvas);
+    slot.canvas=canvas;
+    slot.context=context;
+  }
+  const {canvas,context}=slot;
+  const w=canvas.width,h=canvas.height;
+  const compact=art===99||art===129;
+  const left=compact?.28:.27,right=compact?.65:.82,split=compact?.447:.52,top=.568;
+  const imageWidth=img.naturalWidth,imageHeight=img.naturalHeight;
+  context.clearRect(0,0,w,h);
+  context.drawImage(img,0,0,w,h);
+  context.clearRect(left*w,top*h,(right-left)*w,(1-top)*h);
+
+  for(const [a,b,direction] of [[left,split,1],[split,right,-1]]){
+    const hinge=(a+b)*.5*w;
+    context.save();
+    context.translate(hinge,top*h);
+    context.rotate(swing*direction*.065);
+    context.drawImage(img,a*imageWidth,top*imageHeight,(b-a)*imageWidth,(1-top)*imageHeight,
+      a*w-hinge,0,(b-a)*w,(1-top)*h);
+    context.restore();
+  }
+  canvas.hidden=false;
+  return true;
+}
 function draw(role,n){
   const slot=ensureSlot(role);
-  if(slot.pose===n&&slot.fear===fear)return;
-  slot.pose=n;slot.fear=fear;
-  const kind=role.endsWith('-background')?'background':role;
+  if(!slot.dirty&&slot.pose===n&&slot.fear===fear)return;
+  slot.dirty=false;slot.pose=n;slot.fear=fear;
+  const background=role.endsWith('-background');
+  const kind=background?'background':role;
   if(!n||(fear&&n.art===114)||(n.alpha??1)<=0){
     slot.node.style.opacity='0';
     return;
   }
-  const visible=new Map();
-  const layers=variants(n);
-  layers.forEach((layer,index)=>{
-    if(layer.weight<=0)return;
+  let layers=new Map();
+  for(const layer of variants(n)){
+    if(layer.weight<=0)continue;
     const art=artworkFor(kind,layer.art);
-    const previous=visible.get(art);
-    visible.set(art,{...layer,index,weight:layer.weight+(previous?.weight||0)});
-  });
+    sprite(slot,art);
+    const previous=layers.get(art);
+    if(slot.ready.has(art)){
+      layers.set(art,{...layer,weight:layer.weight+(previous?.weight||0)});
+    }
+  }
+  // Keep a decoded placeholder until the intended frame is ready.
+  if(!layers.size&&slot.lastReady){
+    layers.set(slot.lastReady.art,{...slot.lastReady,weight:1});
+  }
+  const swatches=[...layers.entries()].sort((a,b)=>a[0]-b[0]);
+  const strongest=swatches.reduce((best,entry)=>!best||entry[1].weight>best[1].weight?entry:best,null);
+  const readyArt=strongest?.[0];
+  if(strongest)slot.lastReady={...strongest[1],art:readyArt};
+  if(!background)layers=new Map(strongest?[strongest]:[]);
+
+  const posed=role==='heroine'&&n.legs&&readyArt===artworkFor(kind,n.legs.art)
+    &&drawLegs(slot,slot.images.get(readyArt),readyArt,n.legs.swing);
+  if(slot.canvas&&!posed)slot.canvas.hidden=true;
+
   let paintedWeight=0;
-  for(const [art,layer] of visible){
+  for(const [art,layer] of swatches){
+    if(!layers.has(art))continue;
     paintedWeight+=layer.weight;
-    const img=sprite(slot,art),c=layer.crop||fullCrop,sx=c[0][0],sy=c[1][1];
+    const img=slot.images.get(art),c=layer.crop||fullCrop,sx=c[0][0],sy=c[1][1];
     img.style.width=(100/sx)+'%';
     img.style.height=(100/sy)+'%';
     img.style.left=(-c[0][2]/sx*100)+'%';
     img.style.top=(-c[1][2]/sy*100)+'%';
-    // Opaque background variants blend without revealing a pale frame underneath.
-    img.style.opacity=String(kind==='background'?layer.weight/paintedWeight:layer.weight);
-    img.style.zIndex=String(layer.index);
+    img.style.opacity=String(posed?0:background?layer.weight/paintedWeight:1);
+    // Constant stacking order keeps opaque crossfades reversible.
+    if(background)img.style.zIndex=String(art);
   }
-  for(const [id,img] of slot.images)if(!visible.has(id)&&img.style.opacity!=='0')img.style.opacity='0';
+  for(const [id,img] of slot.images)if(!layers.has(id)&&img.style.opacity!=='0')img.style.opacity='0';
   slot.node.style.width=n.w+'px';slot.node.style.height=n.h+'px';
   slot.node.style.transform=`translate(${n.x}px,${n.y}px) rotate(${-n.r}deg)`;
-  slot.node.style.opacity=String(clamp(n.alpha??1));slot.node.style.zIndex=String(role==='heroine'?61:role==='single-man'?60:(kind==='background'?0:(n.z??0)));
-  slot.node.dataset.artwork=String(artworkFor(kind,n.art));slot.node.dataset.sourceNode=n.node||'';
+  slot.node.style.opacity=String(clamp(n.alpha??1));slot.node.style.zIndex=String(role==='heroine'?61:role==='single-man'?60:(background?0:(n.z??0)));
+  slot.node.dataset.artwork=String(readyArt??artworkFor(kind,n.art));slot.node.dataset.sourceNode=n.node||'';
 }
 function backgroundColor(n){
   const rgb=[0,0,0];
@@ -335,6 +389,7 @@ function drawScene(t){
   for(const [role,slot] of slots)if(!used.has(role)&&slot.pose){
     slot.node.style.opacity='0';
     slot.pose=null;
+    if(slot.canvas)slot.canvas.hidden=true;
   }
   const copyProgress=reduced?p:smooth(phase(p,.92,1));
   const luminance=rgb=>rgb[0]*.213+rgb[1]*.715+rgb[2]*.072;
@@ -363,7 +418,7 @@ ensurePanel(2).art.append(signalHearts);
 const overlay=document.createElement('div');overlay.id='phone-messages-overlay';ensurePanel(2).art.append(overlay);
 overlay.innerHTML='<div class="phone-messages"><span class="phone-label">그 사람</span><span class="message received">개인적인 연락은<br>하지 말아주세요.</span><span class="message sent">지금 뭐 해요?</span><span class="message sent">저는 카페 왔어요.</span><span class="message sent">오늘은 뭐 했어요?</span><span class="message unread">답장 0</span></div>';
 function renderPhone(t,n){
-  if(t<4||t>=5||!n){overlay.style.display='none';return;}
+  if(t<4||t>=5||!n||!slots.get('2-phone').ready.has(n.art)){overlay.style.display='none';return;}
   overlay.style.display='block';
   overlay.style.opacity=String(smooth(phase(t,4,4.24))*(1-smooth(phase(t,4.8,5))));overlay.style.left=(n.x+n.w*.236)+'px';overlay.style.top=(n.y+n.h*.25)+'px';overlay.style.width=(n.w*.497)+'px';overlay.style.height=(n.h*.57)+'px';overlay.style.zIndex=String(n.z+1);
   const content=overlay.firstElementChild;content.style.width=(n.w*.497)+'px';content.style.height=(n.h*.57)+'px';
