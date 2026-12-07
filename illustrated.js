@@ -28,7 +28,7 @@ const sceneTrack=document.createElement('div');
 sceneTrack.id='scene-track';
 el('world').prepend(sceneTrack);
 const cameraEase=globalThis.gsap?.parseEase('sine.inOut')||smooth;
-let viewWidth=0,viewHeight=0,viewTop=0,artRise=0,copyTop=0;
+let viewWidth=0,viewHeight=0,copyTop=0,captionInset=0;
 let fear=false,reverseAnchor=null,pending=false,resetting=false,scale=1,offsetX=0,offsetY=0,lastDistance=0;
 const unit=()=>innerHeight*1.95;
 const pace=[{distance:0,time:-INTRO_OFFSET}];
@@ -183,11 +183,23 @@ function sprite(slot,art){
   }).catch(()=>{});
   return img;
 }
-for(const [section,maps] of Object.entries(frames)){
-  for(const frame of maps)for(const [role,n] of Object.entries(frame)){
+const primedSections=new Set();
+function primeSection(section){
+  if(!frames[section]||primedSections.has(section))return;
+  primedSections.add(section);
+  for(const frame of frames[section])for(const [role,n] of Object.entries(frame)){
     sprite(ensureSlot(sceneSlot(section,role)),n.art);
   }
 }
+const duringIdle=globalThis.requestIdleCallback
+  ? task=>requestIdleCallback(task,{timeout:600})
+  : task=>setTimeout(task,80);
+function primeAhead(section){
+  if(!frames[section]||primedSections.has(section)||queuedSections.has(section))return;
+  queuedSections.add(section);
+  duringIdle(()=>primeSection(section));
+}
+const queuedSections=new Set();
 const fullCrop=[[1,0,0],[0,1,0]];
 const paintedCrops=new WeakMap();
 const variants=n=>n.variants||[{art:n.art,crop:n.crop,weight:1}];
@@ -380,8 +392,13 @@ function draw(role,n){
     if(background)img.style.zIndex=String(art);
   }
   for(const [id,img] of slot.images)if(!layers.has(id)&&img.style.opacity!=='0')img.style.opacity='0';
-  slot.node.style.width=n.w+'px';slot.node.style.height=n.h+'px';
-  slot.node.style.transform=`translate(${n.x}px,${n.y}px) rotate(${-n.r}deg)`;
+  if(!slot.size){
+    slot.size=[n.w,n.h];
+    slot.node.style.width=n.w+'px';
+    slot.node.style.height=n.h+'px';
+  }
+  const [baseWidth,baseHeight]=slot.size;
+  slot.node.style.transform=`translate3d(${n.x}px,${n.y}px,0) rotate(${-n.r}deg) scale(${n.w/baseWidth},${n.h/baseHeight})`;
   slot.node.style.opacity=String(clamp(n.alpha??1));slot.node.style.zIndex=String(role==='heroine'?61:role==='single-man'?60:(background?0:(n.z??0)));
   slot.node.dataset.artwork=String(readyArt??n.art);slot.node.dataset.sourceNode=n.node||'';
 }
@@ -428,12 +445,15 @@ function updateMeeting(progress,hero,man){
 function doorwayCamera(t,width,height){
   return {
     weight:smooth(phase(t,8.24,8.8)),
-    zoom:Math.min(width/W,(height-artRise)/H)
+    zoom:Math.min(width/W,height/H)
   };
 }
 
 function drawScene(t){
   const scene=sceneAt(t),{a,b,p}=scene,used=new Set();
+  primeSection(scene.from);
+  if(scene.to)primeSection(scene.to);
+  primeAhead((scene.to||scene.from)+1);
   const paint=(role,pose)=>{draw(role,pose);used.add(role);};
   const distance=mapPace(t,'time','distance');
   const progress=pairProgress(distance);
@@ -451,7 +471,7 @@ function drawScene(t){
     lastRoomX=roomX;
   }
   const width=viewWidth,height=viewHeight;
-  const artHeight=height-artRise;
+  const artHeight=height;
   scale=Math.min(width/W,artHeight/H);
   let focus=W/2;
   if(width<=700){
@@ -513,7 +533,9 @@ function drawScene(t){
   }
   const darkness=nightTransition?(scene.to===4?p:1-p):Number(scene.from===4);
   setOpacity(el('night-light'),darkness);
-  const ink=darkness>=.51?'#f4f3e8':'#172b32';
+  const dark=darkness>=.51;
+  el('stage').classList.toggle('night-caption',dark);
+  const ink=dark?'#f4f3e8':'#172b32';
   el('stage').style.setProperty('--page-color',`rgb(${sky.join(',')})`);
   el('copy-pane').style.color=ink;
   el('restart').style.color=ink;
@@ -565,7 +587,7 @@ const sentMessages=[...overlay.querySelectorAll('.sent')];
 const phoneNotes=[overlay.querySelector('.received'),overlay.querySelector('.unread')];
 let previousPhoneMode;
 function renderPhone(t){
-  const hidden=t<4||t>=5||!slots.get('2-phone').ready.has(roomPhone.art);
+  const hidden=t<4||t>=5||!slots.get('2-phone')?.ready.has(roomPhone.art);
   if(overlay.hidden!==hidden)overlay.hidden=hidden;
   if(hidden)return;
   if(previousPhoneMode!==fear){
@@ -577,18 +599,27 @@ function renderPhone(t){
 }
 const rain=document.createElement('div');
 rain.className='rain-field';
-for(let i=0;i<56;i++){
-  const drop=document.createElement('i');
-  const duration=.52+i%7*.065;
-  drop.className='rain-drop';
-  drop.style.left=(i*61%103)*1.26-14+'%';
-  drop.style.setProperty('--rain-y',i*31%100+'%');
-  drop.style.setProperty('--rain-width',i%3===0?'3px':'2px');
-  drop.style.setProperty('--rain-length',22+i%5*5+'px');
-  drop.style.setProperty('--rain-opacity',String(.56+i%4*.09));
-  drop.style.setProperty('--rain-duration',duration+'s');
-  drop.style.setProperty('--rain-delay',-duration*(i*37%100)/100+'s');
-  rain.append(drop);
+const rainTile=document.createElement('canvas');
+rainTile.width=390;
+rainTile.height=400;
+const rainInk=rainTile.getContext('2d');
+if(rainInk){
+  rainInk.lineCap='round';
+  rainInk.strokeStyle='#346b88';
+  for(let i=0;i<24;i++){
+    const x=i*139%rainTile.width;
+    const y=i*163%rainTile.height;
+    const height=21+i%5*5;
+    rainInk.globalAlpha=.45+i%4*.08;
+    rainInk.lineWidth=i%4===0?2.7:1.65;
+    for(const start of [y-rainTile.height,y,y+rainTile.height]){
+      rainInk.beginPath();
+      rainInk.moveTo(x,start);
+      rainInk.lineTo(x-height*.22,start+height);
+      rainInk.stroke();
+    }
+  }
+  rain.style.setProperty('--rain-tile',`url("${rainTile.toDataURL()}")`);
 }
 const snow=document.createElement('div');
 snow.className='snow-layer';
@@ -611,7 +642,15 @@ const speech=[
   {from:7.65,to:7.94,actor:'heroine',love:'여기서 또 만나네요!',fear:'이 길로 가시는구나.'},
   {from:8.7,to:8.98,actor:'heroine',love:'우산 돌려주러 왔어요.',fear:'안에 계시죠?'}
 ];
-let bubbleMetrics=null,copyHeight=null,reverseActors;
+let bubbleMetrics=null,copyHeight=0,reverseActors;
+const storyCopy=el('story-copy');
+if(globalThis.ResizeObserver){
+  const captionObserver=new ResizeObserver(([entry])=>{
+    copyHeight=entry.borderBoxSize?.[0]?.blockSize??storyCopy.offsetHeight;
+    requestRender();
+  });
+  captionObserver.observe(storyCopy);
+}
 function dialogue(t){
   const bubble=el('dialogue-bubble'),entry=speech.find(s=>t>=s.from&&t<s.to);
   if(!entry){bubble.hidden=true;return;}
@@ -630,11 +669,10 @@ function dialogue(t){
   const actor=fear?reverseActors?.[entry.actor]:(slots.get(entry.actor)?.pose||slots.get('heroine')?.pose);
   if(!actor){bubble.hidden=true;return;}
   const headX=offsetX+(actor.x+actor.w*.52)*scale;
-  const headY=viewTop+offsetY+(actor.y+actor.h*.13)*scale;
+  const headY=offsetY+(actor.y+actor.h*.13)*scale;
   const margin=viewWidth<=700?12:22;
   const left=clamp(headX-width/2,margin,Math.max(margin,viewWidth-width-margin-12));
-  copyHeight??=el('story-copy').offsetHeight;
-  const copyBottom=copyTop+copyHeight;
+  const copyBottom=storyCopy.hidden?copyTop:copyTop+captionInset+copyHeight;
   const top=clamp(headY-height-20,copyBottom+12,innerHeight-height-18);
   bubble.style.transform=`translate3d(${left}px,${top}px,0)`;
   bubble.style.setProperty('--tail',clamp(headX-left,14,width-14)+'px');
@@ -646,7 +684,7 @@ let reversePrepared=false;
 function prepareReverse(){
   if(reversePrepared)return;
   reversePrepared=true;
-  reverseVisual.prepare().then(requestRender);
+  duringIdle(()=>reverseVisual.prepare(5).then(requestRender));
 }
 function drawReverse(t){
   const layout=reverseVisual.draw(t,viewWidth,viewHeight);
@@ -690,29 +728,24 @@ function render(){
   el('replay').disabled=endFade<.4;
   document.body.classList.toggle('story-ended',endFade>0);
   el('intro-copy').hidden=fear||t>=0;
-  el('story-copy').hidden=t<0||t>=9;
-  if(t>=0&&t<9){
-    const i=Math.floor(t),p=t-i,row=STORY[i];
+  const chapter=Math.floor(t);
+  const progress=t-chapter;
+  const captionStart=chapter>=4?SCENE_EDGE:chapter===0?0:.07;
+  const captionEnd=chapter>=3&&chapter<=7?1-SCENE_EDGE:.93;
+  const moving=progress<captionStart||progress>=captionEnd;
+  storyCopy.hidden=t<0||t>=9||moving;
+  if(!storyCopy.hidden){
     const narrative=el('narrative');
+    const row=STORY[chapter];
     const lines=fear?row.fear:row.love;
-    const cursor=(fear?1-p:p)*lines.length;
-    const beat=Math.min(Math.floor(cursor),lines.length-1);
-    const within=cursor-beat;
-    const line=lines[beat];
-    if(narrative.textContent!==line){
-      narrative.textContent=line;
-      copyHeight=null;
-    }
-    if(fear){
-      const textFade=smooth(phase(Math.min(p,1-p),.025,.14));
-      const beatFade=lines.length===1?1:smooth(phase(Math.min(within,1-within),.045,.18));
-      narrative.style.setProperty('--rewind-caption-opacity',String(textFade*beatFade));
-    }
-    narrative.dataset.scene=String(i);
+    const settled=phase(progress,captionStart,captionEnd);
+    const beat=Math.min(Math.floor((fear?1-settled:settled)*lines.length),lines.length-1);
+    if(narrative.textContent!==lines[beat])narrative.textContent=lines[beat];
+    narrative.dataset.scene=String(chapter);
     narrative.dataset.beat=String(beat+1);
   }
   el('turn-copy').hidden=t<9||fear;
-  if(t>=0&&t<9)dialogue(t);
+  if(t>=0&&t<9&&!moving)dialogue(t);
   else el('dialogue-bubble').hidden=true;
   const chapterIndex=t>=0&&t<9?Math.floor(t):-1;
   if(chapterIndex!==activeChapter){
@@ -732,28 +765,26 @@ function measureView(){
   const viewport=el('visual');
   viewWidth=viewport.clientWidth;
   viewHeight=viewport.clientHeight;
-  viewTop=viewport.offsetTop;
-  artRise=Math.max(0,el('copy-pane').clientHeight-viewTop);
-  copyTop=parseFloat(getComputedStyle(el('copy-pane')).paddingTop)||0;
+  copyTop=el('copy-pane').offsetTop;
+  captionInset=parseFloat(getComputedStyle(storyCopy).marginTop)||0;
   bubbleMetrics=null;
-  copyHeight=null;
 }
 function resize(){measureView();el('scroll-space').style.height=(length*unit()+innerHeight)+'px';const top=lastDistance*unit();scrollTrigger?.refresh();seek(top);requestRender();}
 history.scrollRestoration='manual';
 measureView();
-document.fonts?.ready.then(()=>{bubbleMetrics=null;copyHeight=null;requestRender();});
+document.fonts?.ready.then(()=>{bubbleMetrics=null;requestRender();});
 el('scroll-space').style.height=(length*unit()+innerHeight)+'px';
 if(!reduced&&globalThis.gsap&&globalThis.ScrollTrigger){
   gsap.registerPlugin(ScrollTrigger);
   scrollTrigger=gsap.to(scrollState,{
     distance:length,
     ease:'none',
-    onUpdate:render,
+    onUpdate:requestRender,
     scrollTrigger:{
       trigger:el('scroll-space'),
       start:0,
       end:()=> length*unit(),
-      scrub:.28
+      scrub:.12
     }
   }).scrollTrigger;
 }

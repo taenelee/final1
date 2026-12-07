@@ -6,7 +6,7 @@ const reverseVisual=(()=>{
   const edge=.24;
   const actorRoles=['heroine','single-man'];
   const artWidth=3840,artHeight=2160;
-  let scenes;
+  const scenes=new Array(reverseStoryboard.length);
 
   function buildScene(frames,index){
     const panel=document.createElement('div');
@@ -67,11 +67,18 @@ const reverseVisual=(()=>{
     return clock;
   }
 
-  function prepare(){
-    if(!scenes)scenes=reverseStoryboard.map(buildScene);
-    return Promise.all(scenes.flatMap(scene=>Array.from(scene.sprites.values(),({img})=>
+  function prepare(index){
+    if(index===undefined)return Promise.all(reverseStoryboard.map((_,i)=>prepare(i)));
+    const scene=scenes[index]??=buildScene(reverseStoryboard[index],index);
+    return scene.decoded??=Promise.all(Array.from(scene.sprites.values(),({img})=>
       img.decode().catch(()=>{})
-    )));
+    )).then(requestRender);
+  }
+  const preparedAhead=new Set();
+  function prepareAhead(index){
+    if(!reverseStoryboard[index]||scenes[index]||preparedAhead.has(index))return;
+    preparedAhead.add(index);
+    duringIdle(()=>prepare(index));
   }
 
   function actorPoses(frame){
@@ -153,14 +160,21 @@ const reverseVisual=(()=>{
   }
 
   function draw(t,width,height){
-    if(!scenes)prepare();
     const door=doorwayCamera(t,width,height);
     const zoom=mix(Math.min(width/artWidth,height/artHeight),door.zoom,door.weight);
     const left=(width-artWidth*zoom)/2;
-    const top=(height-artHeight*zoom-artRise*door.weight)/2;
+    const top=(height-artHeight*zoom)/2;
     const boundary=boundaries.slice(1,-1).findIndex(value=>Math.abs(t-value)<edge);
     const selected=Math.min(scenes.length-1,boundaries.slice(1,-1).filter(value=>t>=value).length);
     const crossing=boundary>=0;
+    if(crossing){
+      prepare(boundary);
+      prepare(boundary+1);
+      prepareAhead(boundary-1);
+    }else{
+      prepare(selected);
+      prepareAhead(selected-1);
+    }
     const blend=crossing?cameraEase(phase(t,boundaries[boundary+1]-edge,boundaries[boundary+1]+edge)):0;
     const travel=reduced?0:Math.max(height*.62,artHeight*zoom*.94);
     const earlier=crossing?scenes[boundary].lastActors:null;
