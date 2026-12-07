@@ -26,10 +26,16 @@ let fear=false,armed=false,lastY=0,pending=false,resetting=false,scale=1,offsetX
 const unit=()=>innerHeight*1.75;
 const scrollState={time:-INTRO_OFFSET};
 let scrollTrigger;
-const syncScrollMotion=()=>{
-  scrollTrigger?.update();
-  scrollTrigger?.getTween()?.progress(1);
-};
+function seek(top){
+  if(!scrollTrigger){
+    scrollTo({top,behavior:'instant'});
+    return;
+  }
+  scrollTrigger.scroll(top);
+  ScrollTrigger.update();
+  scrollTrigger.getTween()?.progress(1);
+  scrollTrigger.animation.totalProgress(clamp(top/(scrollTrigger.end-scrollTrigger.start)));
+}
 function roleOf(n){
   if(GIRLS.has(n.art))return 'heroine';
   if(MEN.has(n.art))return 'single-man';
@@ -330,10 +336,10 @@ function render(){
 }
 function requestRender(){if(!pending){pending=true;requestAnimationFrame(render);}}
 function jump(i,p=.4){el('ending').hidden=true;scrollTo({top:(i+p+INTRO_OFFSET)*unit(),behavior:reduced?'instant':'smooth'});}
-function reset(){resetting=true;fear=false;armed=false;lastY=0;document.body.classList.remove('reverse');el('perspective').textContent='그녀의 이야기';el('ending').hidden=true;document.title='우산을 돌려주는 날';navButtons.forEach((b,i)=>b.setAttribute('aria-label',STORY[i].title));scrollTo({top:0,behavior:'instant'});syncScrollMotion();render();}
+function reset(){resetting=true;fear=false;armed=false;lastY=0;document.body.classList.remove('reverse');el('perspective').textContent='그녀의 이야기';el('ending').hidden=true;document.title='우산을 돌려주는 날';navButtons.forEach((b,i)=>b.setAttribute('aria-label',STORY[i].title));seek(0);render();}
 const navButtons=STORY.map((row,i)=>{const b=document.createElement('button');b.type='button';b.setAttribute('aria-label',row.title);b.innerHTML='<span aria-hidden="true"></span>';b.onclick=()=>jump(i);el('scene-nav').append(b);return b;});
 el('start').onclick=()=>jump(0);el('restart').onclick=reset;el('replay').onclick=()=>{reset();el('start').focus({preventScroll:true});};el('turn-btn').onclick=()=>{setMode();jump(8,.65);};
-function resize(){el('scroll-space').style.height=((END+INTRO_OFFSET)*unit()+innerHeight)+'px';scrollTo({top:(lastTime+INTRO_OFFSET)*unit(),behavior:'instant'});scrollTrigger?.refresh();syncScrollMotion();requestRender();}
+function resize(){el('scroll-space').style.height=((END+INTRO_OFFSET)*unit()+innerHeight)+'px';const top=(lastTime+INTRO_OFFSET)*unit();scrollTrigger?.refresh();seek(top);requestRender();}
 history.scrollRestoration='manual';
 el('scroll-space').style.height=((END+INTRO_OFFSET)*unit()+innerHeight)+'px';
 if(!reduced&&globalThis.gsap&&globalThis.ScrollTrigger){
