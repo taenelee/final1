@@ -25,7 +25,7 @@ globalThis.gsap?.set(sceneTrack,{force3D:true});
 const setTrackY=globalThis.gsap?.quickSetter(sceneTrack,'y','px')
   ||(y=>{sceneTrack.style.transform=`translate3d(0,${y}px,0)`;});
 const cameraEase=globalThis.gsap?.parseEase('sine.inOut')||smooth;
-let viewWidth=0,viewHeight=0,viewTop=0,copyTop=0,trackLayout=null;
+let viewWidth=0,viewHeight=0,viewTop=0,artRise=0,copyTop=0,trackLayout=null;
 let fear=false,armed=false,lastY=0,pending=false,resetting=false,scale=1,offsetX=0,offsetY=0,lastDistance=0;
 const unit=()=>innerHeight*1.95;
 const pace=[{distance:0,time:-INTRO_OFFSET}];
@@ -139,6 +139,58 @@ function lerpPose(a,b,p,wideFade=false){
   }
   return n;
 }
+// Footfalls advance with scroll distance. The artwork follows a separate smooth path.
+const walks={
+  1:{heroine:{start:0,end:3,cycle:[102,100,102,101],reverse:[115,146,115,147],stride:465}},
+  3:{heroine:{start:0,end:2,cycle:[129],stride:410}},
+  4:{'single-man':{start:1,end:5,cycle:[138,139,140,139],stride:470}},
+  5:{
+    heroine:{start:0,end:4,cycle:[148,146,148,147],stride:450},
+    'single-man':{start:0,end:4,cycle:[138,139,140,139],stride:440}
+  },
+  6:{heroine:{start:0,end:5,cycle:[148,146,148,147],stride:450}}
+};
+function walkCoordinate(axis,keys,maps,i,role,walk,p){
+  const before=i-1,after=i;
+  const a=maps[before][role][axis],b=maps[after][role][axis];
+  const duration=keys[after]-keys[before];
+  const slope=(b-a)/duration;
+  const limit=near=>near*slope>0?2*near*slope/(near+slope):0;
+  const m0=before===walk.start?0:limit((a-maps[before-1][role][axis])/(keys[before]-keys[before-1]));
+  const m1=after===walk.end?0:limit((maps[after+1][role][axis]-b)/(keys[after+1]-keys[after]));
+  return mix(a,b,smooth(p))+duration*(m0*p*(1-p)**2+m1*p*p*(p-1));
+}
+function walkPose(section,role,t,keys,maps,i,pose){
+  const walk=walks[section]?.[role];
+  if(!walk||i<=walk.start||i>walk.end)return pose;
+  const first=maps[walk.start][role],last=maps[walk.end][role];
+  const start=mapPace(keys[walk.start],'time','distance');
+  const end=mapPace(keys[walk.end],'time','distance');
+  const progress=phase(mapPace(t,'time','distance'),start,end);
+  const movement=Math.hypot(last.x-first.x,last.y-first.y);
+  const cycles=Math.max(1,Math.round(movement/walk.stride));
+  const footfall=progress*cycles;
+  const amount=smooth(phase(progress,0,.12))*(1-smooth(phase(progress,.87,1)));
+  const p=phase(t,keys[i-1],keys[i]);
+  const x=walkCoordinate('x',keys,maps,i,role,walk,p);
+  const y=walkCoordinate('y',keys,maps,i,role,walk,p);
+  if(reduced)return {...pose,x,y};
+
+  const cycle=fear&&walk.reverse?walk.reverse:walk.cycle;
+  const step=footfall*cycle.length;
+  const stepIndex=Math.floor(step);
+  const blend=smooth(step-stepIndex);
+  const rest=progress<.5?first:last;
+  const bob=(1-Math.cos(footfall*Math.PI*4))*.5*10*amount;
+  return {
+    ...pose,x,y:y-bob,
+    variants:[
+      {art:rest.art,crop:rest.crop,weight:1-amount},
+      {art:cycle[stepIndex%cycle.length],crop:null,weight:amount*(1-blend)},
+      {art:cycle[(stepIndex+1)%cycle.length],crop:null,weight:amount*blend}
+    ]
+  };
+}
 function sample(section,t){
   const keys=frameTimes[section],maps=frames[section];
   if(t<=keys[0])return maps[0];
@@ -146,7 +198,8 @@ function sample(section,t){
   let i=1;while(t>keys[i])i++;
   const p=smooth(phase(t,keys[i-1],keys[i])),a=maps[i-1],b=maps[i],out={};
   for(const role of new Set([...Object.keys(a),...Object.keys(b)])){
-    out[role]=lerpPose(a[role],b[role],p,role==='background');
+    const pose=lerpPose(a[role],b[role],p,role==='background');
+    out[role]=walkPose(section,role,t,keys,maps,i,pose);
   }
   return out;
 }
@@ -222,10 +275,11 @@ function drawScene(t){
   const man=slots.get('single-man')?.pose;
   const phone=scene.from===2?a.phone:scene.to===2?b.phone:null;
   const width=viewWidth,height=viewHeight;
-  scale=Math.min(width/W,height/H);
+  const artHeight=height-artRise;
+  scale=Math.min(width/W,artHeight/H);
   let focus=W/2;
   if(width<=700){
-    scale=Math.max(scale,height*.70/H);
+    scale=Math.max(scale,artHeight*.70/H);
     if(hero){focus=hero.x+hero.w*.54;if(man)focus=mix(focus,man.x+man.w*.5,.4*(man.alpha??1));}
     if(phone)focus=mix(focus,phone.x+phone.w*.5,.5*scenePresence(t,4));
     const signalFocus=smooth(phase(t,4.54,4.72))*(1-smooth(phase(t,4.76,5.12)));
@@ -235,7 +289,7 @@ function drawScene(t){
     focus=clamp(focus,width/(2*scale),W-width/(2*scale));
   }
   offsetX=width/2-focus*scale;
-  offsetY=width<=700?height-H*scale:(height-H*scale)/2;
+  offsetY=width<=700?artHeight-H*scale:(artHeight-H*scale)/2;
   const travel=height/scale;
   const camera=(scene.from-1+p)*travel;
   const fromColor=backgroundColor(a.background);
@@ -427,6 +481,7 @@ function measureView(){
   viewWidth=viewport.clientWidth;
   viewHeight=viewport.clientHeight;
   viewTop=viewport.offsetTop;
+  artRise=Math.max(0,el('copy-pane').clientHeight-viewTop);
   copyTop=parseFloat(getComputedStyle(el('copy-pane')).paddingTop)||0;
   bubbleMetrics=null;
   copyHeight=null;
