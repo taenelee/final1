@@ -22,9 +22,31 @@ const sceneEdge=document.createElement('div');
 sceneEdge.className='scene-edge';
 sceneEdge.hidden=true;
 el('world').append(sceneEdge);
-let fear=false,armed=false,lastY=0,pending=false,resetting=false,scale=1,offsetX=0,offsetY=0,lastTime=-INTRO_OFFSET;
-const unit=()=>innerHeight*1.75;
-const scrollState={time:-INTRO_OFFSET};
+let fear=false,armed=false,lastY=0,pending=false,resetting=false,scale=1,offsetX=0,offsetY=0,lastDistance=0;
+const unit=()=>innerHeight*1.95;
+const pace=[{distance:0,time:-INTRO_OFFSET}];
+function addPace(time,rate=1,pause=0){
+  const previous=pace.at(-1);
+  pace.push({time,distance:previous.distance+(time-previous.time)*rate+pause});
+}
+for(let next=1;next<=9;next++){
+  const hold=next-.275;
+  addPace(hold);
+  addPace(hold,1,.32);
+  if(next>=4&&next<=8){
+    addPace(next-SCENE_EDGE);
+    addPace(next+SCENE_EDGE,1.5);
+  }
+}
+addPace(END);
+const length=pace.at(-1).distance;
+function mapPace(value,from,to){
+  const next=pace.findIndex(point=>point[from]>=value);
+  if(next<=0)return pace.at(next===0?0:-1)[to];
+  const a=pace[next-1],b=pace[next];
+  return mix(a[to],b[to],phase(value,a[from],b[from]));
+}
+const scrollState={distance:0};
 let scrollTrigger;
 function seek(top){
   if(!scrollTrigger){
@@ -78,13 +100,16 @@ for(const [section,maps] of Object.entries(frames)){
 }
 sprite(ensureSlot('heroine'),115);
 sprite(ensureSlot('1-background'),116);
+for(const slot of slots.values()){
+  for(const img of slot.images.values())img.decode().catch(()=>{});
+}
 const fullCrop=[[1,0,0],[0,1,0]];
 const variants=n=>n.variants||[{art:n.art,crop:n.crop,weight:1}];
 function lerpPose(a,b,p,wideFade=false){
   if(!a)return b&&{...b,alpha:(b.alpha??1)*p};
   if(!b)return {...a,alpha:(a.alpha??1)*(1-p)};
   const from=variants(a),to=variants(b);
-  const fade=wideFade?p:smooth(phase(p,.42,.58));
+  const fade=wideFade?p:smooth(phase(p,.23,.77));
   const n={...((p<.5)?a:b),alpha:mix(a.alpha??1,b.alpha??1,p)};
   for(const k of ['x','y','w','h','r'])n[k]=mix(a[k],b[k],p);
   if(from.length===1&&to.length===1&&from[0].art===to[0].art){
@@ -158,7 +183,7 @@ function draw(role,n){
   for(const [id,img] of slot.images)if(!visible.has(id)&&img.style.opacity!=='0')img.style.opacity='0';
   slot.node.style.width=n.w+'px';slot.node.style.height=n.h+'px';
   slot.node.style.transform=`translate(${n.x}px,${n.y}px) rotate(${-n.r}deg)`;
-  slot.node.style.opacity=String(clamp(n.alpha??1));slot.node.style.zIndex=String(n.z??0);
+  slot.node.style.opacity=String(clamp(n.alpha??1));slot.node.style.zIndex=String(role==='heroine'?61:role==='single-man'?60:(n.z??0));
   slot.node.dataset.artwork=String(artworkFor(kind,n.art));slot.node.dataset.sourceNode=n.node||'';
 }
 function backgroundColor(n){
@@ -183,20 +208,21 @@ function drawScene(t){
   const hero=slots.get('heroine')?.pose;
   const man=slots.get('single-man')?.pose;
   const phone=scene.from===2?a.phone:scene.to===2?b.phone:null;
-  scale=Math.min(innerWidth/W,(innerHeight-10)/H);
+  const viewport=el('visual'),width=viewport.clientWidth,height=viewport.clientHeight;
+  scale=Math.min(width/W,height/H);
   let focus=W/2;
-  if(innerWidth<=700){
-    scale=Math.max(scale,innerHeight*.60/H);
+  if(width<=700){
+    scale=Math.max(scale,height*.70/H);
     if(hero){focus=hero.x+hero.w*.54;if(man)focus=mix(focus,man.x+man.w*.5,.4*(man.alpha??1));}
     if(phone)focus=mix(focus,phone.x+phone.w*.5,.5*scenePresence(t,4));
     focus=mix(focus,2750,.4*scenePresence(t,5));
     focus=mix(focus,2600,.3*scenePresence(t,8));
-    focus=clamp(focus,innerWidth/(2*scale),W-innerWidth/(2*scale));
+    focus=clamp(focus,width/(2*scale),W-width/(2*scale));
   }
-  offsetX=innerWidth/2-focus*scale;
-  offsetY=innerWidth<=700?innerHeight-H*scale-20:(innerHeight-H*scale)/2;
-  const travel=innerHeight/scale;
-  const distance=Math.round(p*innerHeight)/scale;
+  offsetX=width/2-focus*scale;
+  offsetY=width<=700?height-H*scale:(height-H*scale)/2;
+  const travel=height/scale;
+  const distance=Math.round(p*height)/scale;
   for(const [section,{panel}] of backdrops){
     panel.hidden=section!==scene.from&&section!==scene.to;
   }
@@ -204,7 +230,7 @@ function drawScene(t){
     const {panel,art}=backdrops.get(section);
     const color=backgroundColor(poses.background);
     panel.style.backgroundColor=`rgb(${color.map(Math.round).join(',')})`;
-    panel.style.width=(innerWidth/scale)+'px';
+    panel.style.width=(width/scale)+'px';
     panel.style.height=travel+'px';
     panel.style.opacity=String(panelFade);
     panel.style.zIndex=String(section-20);
@@ -231,8 +257,8 @@ function drawScene(t){
   const toColor=b?backgroundColor(b.background):fromColor;
   sceneEdge.hidden=!b||reduced||fromColor.every((value,i)=>Math.abs(value-toColor[i])<1);
   if(!sceneEdge.hidden){
-    const seamHeight=72/scale;
-    sceneEdge.style.width=(innerWidth/scale)+'px';
+    const seamHeight=72*smooth(phase(Math.min(p,1-p),0,.1))/scale;
+    sceneEdge.style.width=(width/scale)+'px';
     sceneEdge.style.height=seamHeight+'px';
     sceneEdge.style.transform=`translate(${-offsetX/scale}px,${travel-distance-offsetY/scale-seamHeight/2}px)`;
     sceneEdge.style.background=`linear-gradient(rgb(${fromColor.map(Math.round).join(',')}),rgb(${toColor.map(Math.round).join(',')}))`;
@@ -240,9 +266,7 @@ function drawScene(t){
   const copyProgress=reduced?p:smooth(phase(p,.79,.98));
   const brightness=fromColor.reduce((sum,n,i)=>sum+mix(n,toColor[i],copyProgress)*[.213,.715,.072][i],0)*(fear?.65:1);
   const ink=brightness<142?'#f4f3e8':'#172b32';
-  el('story-copy').style.color=ink;
   el('scene-nav').style.color=ink;
-  el('restart').style.color=ink;
   el('stage').dataset.transition=b?p.toFixed(3):'';
   el('world').style.transform=`translate(${offsetX}px,${offsetY}px) scale(${scale})`;
   el('stage').dataset.section=String(scene.section);
@@ -263,38 +287,43 @@ const drops=[],snow=[];
 for(let i=0;i<34;i++){const d=document.createElement('i');d.className='rain-drop';el('weather').append(d);drops.push(d);}
 for(let i=0;i<28;i++){const d=document.createElement('i');d.className='snowflake';el('weather').append(d);snow.push(d);}
 function weather(t){
-  drops.forEach((d,i)=>{d.style.opacity=String((t<.95?1-phase(t,.75,.95):0)*.6);d.style.left=((i*137)%innerWidth)+'px';d.style.top=((i*91+(reduced?0:scrollY*.55))%innerHeight)+'px';});
-  snow.forEach((d,i)=>{d.style.opacity=String(phase(t,6.15,6.6)*(1-phase(t,6.95,7.12)));d.style.left=((i*173)%innerWidth)+'px';d.style.top=((i*113+(reduced?0:scrollY*.17))%innerHeight)+'px';});
+  const {clientWidth:width,clientHeight:height}=el('visual');
+  const travel=reduced?0:(t+INTRO_OFFSET)*unit();
+  const rainOpacity=(1-phase(t,.75,.95))*.6;
+  const snowOpacity=phase(t,6.15,6.6)*(1-phase(t,6.95,7.12));
+  const move=(particles,opacity,xStep,yStep,speed)=>particles.forEach((particle,i)=>{
+    const value=String(opacity);
+    if(particle.style.opacity!==value)particle.style.opacity=value;
+    if(!opacity)return;
+    particle.style.transform=`translate(${i*xStep%width}px,${(i*yStep+travel*speed)%height}px)`;
+  });
+  move(drops,rainOpacity,137,91,.55);
+  move(snow,snowOpacity,173,113,.17);
 }
 const speech=[
-  {from:1.08,to:1.95,who:'남자',actor:'single-man',love:'우산 두 개 있어요.\n이거 쓰고 가세요.'},
-  {from:2.02,to:2.46,who:'여자',actor:'heroine',love:'그럼 언제 돌려드리면 돼요?'},
-  {from:2.46,to:2.98,who:'남자',actor:'single-man',love:'이 카페 거의 매일 와요.\n편할 때 두고 가세요.'},
-  {from:3.02,to:3.8,who:'여자',actor:'heroine',love:'고마워서 그런데,\n전화번호라도 알려주세요.',fear:['전화번호라도…','번호만 알려주시면…','한 번만요.']},
-  {from:4.18,to:4.92,who:'남자',actor:'2-phone',fear:'개인적으로 연락하지\n않으셨으면 좋겠어요.',reverseOnly:true},
-  {from:5.55,to:5.92,who:'여자',actor:'heroine',love:'생일 축하해요.'},
-  {from:6.65,to:6.94,who:'여자',actor:'heroine',love:'같이 첫눈 보고 싶었어요.',fear:'기다리고 있었어요.'},
-  {from:7.65,to:7.94,who:'여자',actor:'heroine',love:'여기서 또 만나네요!',fear:'이 길로 가시는구나.'},
-  {from:8.7,to:8.98,who:'여자',actor:'heroine',love:'우산 돌려주러 왔어요.',fear:'안에 계시죠?'}
+  {from:1.08,to:1.95,who:'남자',love:'우산 두 개 있어요.\n이거 쓰고 가세요.'},
+  {from:2.02,to:2.46,who:'여자',love:'그럼 언제 돌려드리면 돼요?'},
+  {from:2.46,to:2.98,who:'남자',love:'이 카페 거의 매일 와요.\n편할 때 두고 가세요.'},
+  {from:3.02,to:3.8,who:'여자',love:'고마워서 그런데,\n전화번호라도 알려주세요.',fear:['전화번호라도…','번호만 알려주시면…','한 번만요.']},
+  {from:4.18,to:4.92,who:'남자',fear:'개인적으로 연락하지\n않으셨으면 좋겠어요.',reverseOnly:true},
+  {from:5.55,to:5.92,who:'여자',love:'생일 축하해요.'},
+  {from:6.65,to:6.94,who:'여자',love:'같이 첫눈 보고 싶었어요.',fear:'기다리고 있었어요.'},
+  {from:7.65,to:7.94,who:'여자',love:'여기서 또 만나네요!',fear:'이 길로 가시는구나.'},
+  {from:8.7,to:8.98,who:'여자',love:'우산 돌려주러 왔어요.',fear:'안에 계시죠?'}
 ];
 function dialogue(t){
   const bubble=el('dialogue-bubble'),entry=speech.find(s=>t>=s.from&&t<s.to&&(!s.reverseOnly||fear));
   if(!entry){bubble.hidden=true;return;}
-  let text=fear?(entry.fear||entry.love):entry.love;
-  if(Array.isArray(text))text=text[Math.floor((t-entry.from)*9)%text.length];
+  const words=fear?(entry.fear||entry.love):entry.love;
+  const progress=phase(t,entry.from,entry.to);
+  const beat=Array.isArray(words)?Math.min(words.length-1,Math.floor(progress*words.length)):0;
+  const text=Array.isArray(words)?words[beat]:words;
   const speaker=el('dialogue-speaker'),line=el('dialogue-text');
   if(speaker.textContent!==entry.who)speaker.textContent=entry.who;
   if(line.textContent!==text)line.textContent=text;
   bubble.hidden=false;
-  const actor=slots.get(entry.actor)?.pose||slots.get('heroine')?.pose;
-  if(!actor){bubble.hidden=true;return;}
-  const head={x:offsetX+(actor.x+actor.w*.53)*scale,y:offsetY+(actor.y+actor.h*.12)*scale};
-  const box=bubble.getBoundingClientRect(),copy=el('story-copy').getBoundingClientRect(),margin=innerWidth<=700?18:28;
-  const left=clamp(head.x-box.width*.5,margin,innerWidth-box.width-44);
-  const top=Math.min(innerHeight-box.height-32,Math.max(copy.bottom+16,head.y-box.height-26));
-  bubble.style.left=left+'px';bubble.style.top=top+'px';bubble.style.setProperty('--tail',clamp(head.x-left,22,box.width-22)+'px');
-  bubble.style.opacity=String(smooth(phase(t,entry.from,entry.from+.07))
-    *(1-smooth(phase(t,entry.to-.07,entry.to))));
+  const within=Array.isArray(words)?progress*words.length-beat:progress;
+  bubble.style.opacity=String(smooth(phase(within,0,.17))*(1-smooth(phase(within,.83,1))));
   bubble.dataset.scene=String(Math.floor(t));
 }
 function setMode(){
@@ -303,9 +332,11 @@ function setMode(){
 }
 function render(){
   pending=false;
-  const rawTime=clamp(scrollY/unit()-INTRO_OFFSET,-INTRO_OFFSET,END);
-  const t=scrollTrigger?scrollState.time:rawTime;
-  lastTime=t;
+  const rawDistance=clamp(scrollY/unit(),0,length);
+  const distance=scrollTrigger?scrollState.distance:rawDistance;
+  const t=mapPace(distance,'distance','time');
+  const rawTime=mapPace(rawDistance,'distance','time');
+  lastDistance=distance;
   if(!resetting){if(rawTime>=9.12&&!fear)armed=true;if(armed&&scrollY<lastY-2&&!fear)setMode();if(fear&&scrollY<3){el('ending').hidden=false;}}
   el('stage').dataset.timeline=t.toFixed(3);el('stage').dataset.perspective=fear?'fear':'love';
   drawScene(t);weather(t);
@@ -320,7 +351,7 @@ function render(){
     if(narrative.textContent!==line)narrative.textContent=line;
     const textFade=smooth(clamp(Math.min(p,1-p)/.14))
       *(i>=4?smooth(phase(p,.13,.30)):1)
-      *(i>=3&&i<8?1-smooth(phase(p,.67,.84)):1);
+      *(i>=3&&i<8?1-smooth(phase(p,.80,.91)):1);
     chapter.style.opacity=String(textFade);
     narrative.style.opacity=String(textFade*smooth(clamp(Math.abs(p-.5)/.10)));
     narrative.dataset.scene=String(i);
@@ -331,28 +362,28 @@ function render(){
   if(t>=0&&t<9)dialogue(t);
   else el('dialogue-bubble').hidden=true;
   navButtons.forEach((b,i)=>b.setAttribute('aria-current',String(t>=0&&t<9&&Math.floor(t)===i)));
-  el('reading-progress').style.width=(clamp((t+INTRO_OFFSET)/(END+INTRO_OFFSET))*100)+'%';
+  el('reading-progress').style.width=(clamp(distance/length)*100)+'%';
   lastY=scrollY;resetting=false;
 }
 function requestRender(){if(!pending){pending=true;requestAnimationFrame(render);}}
-function jump(i,p=.4){el('ending').hidden=true;scrollTo({top:(i+p+INTRO_OFFSET)*unit(),behavior:reduced?'instant':'smooth'});}
+function jump(i,p=.4){el('ending').hidden=true;scrollTo({top:mapPace(i+p,'time','distance')*unit(),behavior:reduced?'instant':'smooth'});}
 function reset(){resetting=true;fear=false;armed=false;lastY=0;document.body.classList.remove('reverse');el('perspective').textContent='그녀의 이야기';el('ending').hidden=true;document.title='우산을 돌려주는 날';navButtons.forEach((b,i)=>b.setAttribute('aria-label',STORY[i].title));seek(0);render();}
 const navButtons=STORY.map((row,i)=>{const b=document.createElement('button');b.type='button';b.setAttribute('aria-label',row.title);b.innerHTML='<span aria-hidden="true"></span>';b.onclick=()=>jump(i);el('scene-nav').append(b);return b;});
 el('start').onclick=()=>jump(0);el('restart').onclick=reset;el('replay').onclick=()=>{reset();el('start').focus({preventScroll:true});};el('turn-btn').onclick=()=>{setMode();jump(8,.65);};
-function resize(){el('scroll-space').style.height=((END+INTRO_OFFSET)*unit()+innerHeight)+'px';const top=(lastTime+INTRO_OFFSET)*unit();scrollTrigger?.refresh();seek(top);requestRender();}
+function resize(){el('scroll-space').style.height=(length*unit()+innerHeight)+'px';const top=lastDistance*unit();scrollTrigger?.refresh();seek(top);requestRender();}
 history.scrollRestoration='manual';
-el('scroll-space').style.height=((END+INTRO_OFFSET)*unit()+innerHeight)+'px';
+el('scroll-space').style.height=(length*unit()+innerHeight)+'px';
 if(!reduced&&globalThis.gsap&&globalThis.ScrollTrigger){
   gsap.registerPlugin(ScrollTrigger);
   scrollTrigger=gsap.to(scrollState,{
-    time:END,
+    distance:length,
     ease:'none',
     onUpdate:requestRender,
     scrollTrigger:{
       trigger:el('scroll-space'),
       start:0,
-      end:()=> (END+INTRO_OFFSET)*unit(),
-      scrub:.14
+      end:()=> length*unit(),
+      scrub:.24
     }
   }).scrollTrigger;
 }
