@@ -17,6 +17,7 @@ const frameTimes={1:[-INTRO_OFFSET,.2,.6,.95,1.35,1.95,3.1,3.45,3.8],2:[4.04,4.3
 const GIRLS=new Set([98,99,100,101,102,110,115,129,146,147,148,150,151]);
 const MEN=new Set([94,95,104,111,138,139,140]);
 const BACKGROUNDS=new Set([103,107,108,109,116,133,134,135,145]);
+const walkingArt=new Set([99,102,115,129,148]);
 const slots=new Map(),backdrops=new Map(),frames={};
 const sceneTrack=document.createElement('div');
 sceneTrack.id='scene-track';
@@ -119,16 +120,17 @@ function ensureSlot(role){
   node.append(crop);
   if(sharedActors.has(role))el('world').append(node);
   else ensurePanel(Number(role.split('-')[0])).art.append(node);
-  const state={node,crop,images:new Map(),ready:new Set(),pose:null};slots.set(role,state);
+  const state={node,crop,images:new Map(),ready:new Set(),rigs:new Map(),pose:null};slots.set(role,state);
   return state;
 }
 function sprite(slot,art){
   if(slot.images.has(art))return slot.images.get(art);
   const img=document.createElement('img');
   img.alt='';img.draggable=false;img.decoding='async';img.style.opacity='0';
-  img.dataset.artwork=String(art);img.src='assets/art-'+art+'.png';
+  img.dataset.artwork=String(art);img.src='assets/art-'+art+(BACKGROUNDS.has(art)?'.webp':'.png');
   slot.crop.append(img);slot.images.set(art,img);
   img.decode().then(()=>{
+    if(slot.node.id==='heroine'&&walkingArt.has(art))buildWalkingRig(slot,img,art);
     slot.ready.add(art);
     slot.dirty=true;
     requestRender();
@@ -242,36 +244,49 @@ function artworkFor(role,art){
   if(fear&&role==='heroine'&&[100,101,102].includes(art))return 115;
   return art;
 }
-// Transform one opaque drawing in place. Only the skirt-to-shoe region moves.
-function drawLegs(slot,img,art,swing){
-  if(!slot.canvas){
-    const canvas=document.createElement('canvas');
-    canvas.width=600;canvas.height=1000;canvas.className='walking-sprite';
-    const context=canvas.getContext('2d');
-    if(!context)return false;
-    slot.crop.append(canvas);
-    slot.canvas=canvas;
-    slot.context=context;
-  }
-  const {canvas,context}=slot;
-  const w=canvas.width,h=canvas.height;
+// Cut the artwork once after decoding. GSAP then moves just the two leg layers.
+function buildWalkingRig(slot,img,art){
+  const rig=document.createElement('div');
+  rig.className='walking-sprite';
+  rig.hidden=true;
+  const width=600,height=1000;
   const compact=art===99||art===129;
   const left=compact?.28:.27,right=compact?.65:.82,split=compact?.447:.52,top=.568;
-  const imageWidth=img.naturalWidth,imageHeight=img.naturalHeight;
-  context.clearRect(0,0,w,h);
-  context.drawImage(img,0,0,w,h);
-  context.clearRect(left*w,top*h,(right-left)*w,(1-top)*h);
-
-  for(const [a,b,direction] of [[left,split,1],[split,right,-1]]){
-    const hinge=(a+b)*.5*w;
-    context.save();
-    context.translate(hinge,top*h);
-    context.rotate(swing*direction*.065);
-    context.drawImage(img,a*imageWidth,top*imageHeight,(b-a)*imageWidth,(1-top)*imageHeight,
-      a*w-hinge,0,(b-a)*w,(1-top)*h);
-    context.restore();
+  const makePart=(x,y,w,h)=>{
+    const part=document.createElement('canvas');
+    part.width=Math.ceil(w*width);part.height=Math.ceil(h*height);
+    part.style.left=(x*100)+'%';part.style.top=(y*100)+'%';
+    part.style.width=(w*100)+'%';part.style.height=(h*100)+'%';
+    rig.append(part);
+    return [part,part.getContext('2d')];
+  };
+  const [,torso]=makePart(0,0,1,1);
+  if(!torso)return;
+  torso.drawImage(img,0,0,width,height);
+  torso.clearRect(left*width,top*height,(right-left)*width,(1-top)*height);
+  const legs=[[left,split],[split,right]].map(([a,b])=>{
+    const [part,context]=makePart(a,top,b-a,1-top);
+    if(!context)return null;
+    context.drawImage(img,a*img.naturalWidth,top*img.naturalHeight,
+      (b-a)*img.naturalWidth,(1-top)*img.naturalHeight,0,0,part.width,part.height);
+    part.className='walking-leg';
+    return globalThis.gsap?.quickSetter(part,'rotation','deg')
+      ||(angle=>{part.style.transform=`rotate(${angle}deg)`;});
+  });
+  if(legs.some(leg=>!leg))return;
+  slot.crop.append(rig);
+  slot.rigs.set(art,{rig,legs});
+}
+function showWalkingRig(slot,art,swing){
+  const next=slot.rigs.get(art);
+  if(slot.activeRig!==next){
+    if(slot.activeRig)slot.activeRig.rig.hidden=true;
+    if(next)next.rig.hidden=false;
+    slot.activeRig=next;
   }
-  canvas.hidden=false;
+  if(!next)return false;
+  next.legs[0](swing*3.72);
+  next.legs[1](-swing*3.72);
   return true;
 }
 function draw(role,n){
@@ -304,9 +319,8 @@ function draw(role,n){
   if(strongest)slot.lastReady={...strongest[1],art:readyArt};
   if(!background)layers=new Map(strongest?[strongest]:[]);
 
-  const posed=role==='heroine'&&n.legs&&Math.abs(n.legs.swing)>.002&&readyArt===artworkFor(kind,n.legs.art)
-    &&drawLegs(slot,slot.images.get(readyArt),readyArt,n.legs.swing);
-  if(slot.canvas&&!posed)slot.canvas.hidden=true;
+  const walking=role==='heroine'&&n.legs&&readyArt===artworkFor(kind,n.legs.art);
+  const posed=showWalkingRig(slot,walking?readyArt:null,walking?n.legs.swing:0);
 
   let paintedWeight=0;
   for(const [art,layer] of swatches){
@@ -392,18 +406,18 @@ function drawScene(t){
     edge.hidden=!(hasEdge&&scene.to===section);
   }
   trackLayout=layout;
-  function paintSet(section,poses,rgb,alpha){
+  function paintSet(section,poses,rgb){
     const {panel}=backdrops.get(section);
     panel.style.backgroundColor=color(rgb);
     paint(sceneSlot(section,'background'),poses.background);
     for(const [role,pose] of Object.entries(poses)){
       if(sharedActors.has(role)||role==='background'||!pose)continue;
-      paint(sceneSlot(section,role),alpha===1?pose:{...pose,alpha:(pose.alpha??1)*alpha});
+      paint(sceneSlot(section,role),pose);
     }
   }
-  paintSet(scene.from,a,fromColor,1-p);
+  paintSet(scene.from,a,fromColor);
   if(b){
-    paintSet(scene.to,b,toColor,p);
+    paintSet(scene.to,b,toColor);
     const {edge}=backdrops.get(scene.to);
     if(hasEdge){
       edge.style.height=(64/scale)+'px';
@@ -415,7 +429,7 @@ function drawScene(t){
   for(const [role,slot] of slots)if(!used.has(role)&&slot.pose){
     slot.node.style.opacity='0';
     slot.pose=null;
-    if(slot.canvas)slot.canvas.hidden=true;
+    showWalkingRig(slot,null,0);
   }
   const copyProgress=reduced?p:smooth(phase(p,.92,1));
   const luminance=rgb=>rgb[0]*.213+rgb[1]*.715+rgb[2]*.072;

@@ -57,7 +57,9 @@ h1 br{display:none}
 #scene-track{position:absolute;inset:0;z-index:-2;will-change:transform}
 .scene-panel{position:absolute;left:0;width:3840px;overflow:hidden;contain:paint;pointer-events:none}
 .scene-panel-art{position:absolute;left:0;width:3840px;height:2160px}
-.walking-sprite{position:absolute;inset:0;width:100%;height:100%;user-select:none;pointer-events:none}
+.walking-sprite{position:absolute;inset:0;user-select:none;pointer-events:none}
+.walking-sprite canvas{position:absolute}
+.walking-leg{transform-origin:50% 0;will-change:transform}
 
 .scene-edge{position:absolute;inset:0 0 auto;z-index:50;pointer-events:none}
 
