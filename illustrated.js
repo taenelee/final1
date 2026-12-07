@@ -7,34 +7,48 @@ const smooth=p=>p*p*(3-2*p);
 const phase=(n,a,b)=>clamp((n-a)/(b-a));
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const W=3840,H=2160,END=9.4;
-const SCENE_FADE=.32;
+const SCENE_EDGE=.24;
+const INTRO_OFFSET=.6;
+const strayPhones=new Set(['3:5','3:61','3:69']);
 const sharedActors=new Set(['heroine','single-man']);
 const sceneSlot=(section,role)=>sharedActors.has(role)?role:section+"-"+role;
 const sky=[176,210,220], night=[0,31,40], reverseCafe=[36,84,80];
-const frameTimes={1:[-.55,.2,.6,.95,1.35,1.95,3.1,3.45,3.8],2:[4.04,4.3,4.65,4.98],3:[5.08,5.38,5.66,5.95],4:[6.04,6.25,6.4,6.55,6.7,6.93],5:[7.05,7.28,7.48,7.68,7.94],6:[8.03,8.15,8.27,8.4,8.53,8.67,8.8,8.94]};
+const frameTimes={1:[-INTRO_OFFSET,.2,.6,.95,1.35,1.95,3.1,3.45,3.8],2:[4.04,4.3,4.65,4.98],3:[5.08,5.38,5.66,5.95],4:[6.04,6.25,6.4,6.55,6.7,6.93],5:[7.05,7.28,7.48,7.68,7.94],6:[8.03,8.15,8.27,8.4,8.53,8.67,8.8,8.94]};
 const GIRLS=new Set([98,99,100,101,102,110,115,129,146,147,148,150,151]);
 const MEN=new Set([94,95,104,111,138,139,140]);
 const BACKGROUNDS=new Set([103,107,108,109,116,133,134,135,145]);
-const slots=new Map(),frames={};
-let fear=false,armed=false,lastY=0,pending=false,resetting=false,scale=1,offsetX=0,offsetY=0,lastTime=-.55;
-let lastFrame=0;
-const unit=()=>innerHeight*1.85;
-function roleOf(n,counts){
+const slots=new Map(),backdrops=new Map(),frames={};
+let fear=false,armed=false,lastY=0,pending=false,resetting=false,scale=1,offsetX=0,offsetY=0,lastTime=-INTRO_OFFSET;
+const unit=()=>innerHeight*1.75;
+function roleOf(n){
   if(GIRLS.has(n.art))return 'heroine';
   if(MEN.has(n.art))return 'single-man';
   if(BACKGROUNDS.has(n.art))return 'background';
   if(n.art===96||n.art===105||n.art===106)return 'phone';
-  if(n.art===97){counts.phoneHand=(counts.phoneHand||0)+1;return 'phone-hand-'+counts.phoneHand;}
+  if(n.art===97)return 'phone-hand';
   return 'prop-'+n.art;
 }
 for(const [section,rows] of Object.entries(FIGMA_SCENES)){
-  frames[section]=rows.map(frame=>{const counts={},map={};frame.layers.forEach((n,i)=>{const role=roleOf(n,counts);map[role]={...n,z:i*10,alpha:1};});return map;});
+  frames[section]=rows.map(frame=>{
+    const map={};
+    frame.layers.forEach((n,i)=>{
+      if(strayPhones.has(n.node))return;
+      map[roleOf(n)]={...n,z:i*10,alpha:1};
+    });
+    return map;
+  });
 }
 function ensureSlot(role){
   if(slots.has(role))return slots.get(role);
   const node=document.createElement('div');node.className='art-slot'+(role.endsWith('-background')?' backdrop':'');node.id=role;
   const crop=document.createElement('div');crop.className='art-crop';
-  node.append(crop);el('world').append(node);
+  node.append(crop);
+  if(node.classList.contains('backdrop')){
+    const panel=document.createElement('div'),art=document.createElement('div');
+    panel.className='scene-panel';art.className='scene-panel-art';
+    panel.hidden=true;art.append(node);panel.append(art);el('world').prepend(panel);
+    backdrops.set(Number(role.split('-')[0]),{panel,art});
+  }else el('world').append(node);
   const state={node,crop,images:new Map(),pose:null};slots.set(role,state);return state;
 }
 function sprite(slot,art){
@@ -86,8 +100,8 @@ function sample(section,t){
 }
 function sceneAt(t){
   for(let boundary=4;boundary<=8;boundary++){
-    if(Math.abs(t-boundary)>=SCENE_FADE)continue;
-    const p=smooth(phase(t,boundary-SCENE_FADE,boundary+SCENE_FADE));
+    if(Math.abs(t-boundary)>=SCENE_EDGE)continue;
+    const p=smooth(phase(t,boundary-SCENE_EDGE,boundary+SCENE_EDGE));
     return {a:sample(boundary-3,t),b:sample(boundary-2,t),p,from:boundary-3,to:boundary-2,section:boundary-(p<.5?3:2)};
   }
   const section=t<4?1:Math.min(6,Math.floor(t)-2);
@@ -101,7 +115,7 @@ function artworkFor(role,art){
 function draw(role,n){
   const slot=ensureSlot(role);slot.pose=n;
   const kind=role.endsWith('-background')?'background':role;
-  if(!n||(fear&&n.art===114)||(n.alpha??1)<.005){
+  if(!n||(fear&&n.art===114)||(n.alpha??1)<=0){
     slot.node.style.opacity='0';
     return;
   }
@@ -141,43 +155,18 @@ function backgroundColor(n){
   return rgb;
 }
 function scenePresence(t,section){
-  return smooth(phase(t,section-SCENE_FADE,section+SCENE_FADE))
-    *(1-smooth(phase(t,section+1-SCENE_FADE,section+1+SCENE_FADE)));
+  return smooth(phase(t,section-SCENE_EDGE,section+SCENE_EDGE))
+    *(1-smooth(phase(t,section+1-SCENE_EDGE,section+1+SCENE_EDGE)));
 }
 function drawScene(t){
   const scene=sceneAt(t),{a,b,p}=scene,used=new Set();
   const paint=(role,pose)=>{draw(role,pose);used.add(role);};
-  function moveEnvironment(section,poses,shift,alpha){
-    for(const [role,pose] of Object.entries(poses)){
-      if(sharedActors.has(role)||!pose)continue;
-      paint(sceneSlot(section,role),{
-        ...pose,
-        y:pose.y+shift,
-        alpha:(pose.alpha??1)*alpha,
-        z:role==='background'?-20+section:pose.z
-      });
-    }
-  }
-  // A downward scroll moves the old set up and brings the next set in from below.
-  // Both sets retain their own coordinates while the characters stay on one track.
-  const travel=reduced?0:H*.78;
-  moveEnvironment(scene.from,a,-p*travel,1-p);
-  if(b)moveEnvironment(scene.to,b,(1-p)*travel,p);
   for(const role of sharedActors){
     paint(role,b?lerpPose(a[role],b[role],p):a[role]);
   }
-  const fromColor=backgroundColor(a.background);
-  const toColor=b?backgroundColor(b.background):fromColor;
-  const color=fromColor.map((n,i)=>Math.round(mix(n,toColor[i],p)*(fear?.65:1)));
-  el('stage').style.backgroundColor=`rgb(${color.join(',')})`;
-  const brightness=color[0]*.213+color[1]*.715+color[2]*.072;
-  const ink=brightness<142?'#f4f3e8':'#172b32';
-  el('story-copy').style.color=ink;
-  el('scene-nav').style.color=ink;
-  el('restart').style.color=ink;
-  el('stage').dataset.transition=b?p.toFixed(3):'';
-  for(const [role,slot] of slots)if(!used.has(role)){slot.node.style.opacity='0';slot.pose=null;}
-  const hero=slots.get('heroine')?.pose,man=slots.get('single-man')?.pose,phone=slots.get('2-phone')?.pose;
+  const hero=slots.get('heroine')?.pose;
+  const man=slots.get('single-man')?.pose;
+  const phone=scene.from===2?a.phone:scene.to===2?b.phone:null;
   scale=Math.min(innerWidth/W,(innerHeight-10)/H);
   let focus=W/2;
   if(innerWidth<=700){
@@ -190,10 +179,49 @@ function drawScene(t){
   }
   offsetX=innerWidth/2-focus*scale;
   offsetY=innerWidth<=700?innerHeight-H*scale-20:(innerHeight-H*scale)/2;
-  el('world').style.transition=reduced?'none':'filter 280ms ease';
+  const travel=innerHeight/scale;
+  const distance=Math.round(p*innerHeight)/scale;
+  for(const [section,{panel}] of backdrops){
+    panel.hidden=section!==scene.from&&section!==scene.to;
+  }
+  function moveEnvironment(section,poses,shift,propFade,panelFade){
+    const {panel,art}=backdrops.get(section);
+    const color=backgroundColor(poses.background);
+    panel.style.backgroundColor=`rgb(${color.map(Math.round).join(',')})`;
+    panel.style.width=(innerWidth/scale)+'px';
+    panel.style.height=travel+'px';
+    panel.style.opacity=String(panelFade);
+    panel.style.zIndex=String(section-20);
+    panel.style.transform=`translate(${-offsetX/scale}px,${-offsetY/scale+shift}px)`;
+    art.style.transform=`translate(${offsetX/scale}px,${offsetY/scale}px)`;
+    paint(sceneSlot(section,'background'),poses.background);
+    for(const [role,pose] of Object.entries(poses)){
+      if(sharedActors.has(role)||role==='background'||!pose)continue;
+      paint(sceneSlot(section,role),{
+        ...pose,
+        y:pose.y+shift,
+        alpha:(pose.alpha??1)*propFade
+      });
+    }
+  }
+  // The opaque panels share an edge. Only the loose props fade as the camera moves.
+  moveEnvironment(scene.from,a,reduced?0:-distance,1-p,1);
+  if(b)moveEnvironment(scene.to,b,reduced?0:travel-distance,p,reduced?p:1);
+  for(const [role,slot] of slots)if(!used.has(role)&&slot.pose){
+    slot.node.style.opacity='0';
+    slot.pose=null;
+  }
+  const fromColor=backgroundColor(a.background);
+  const toColor=b?backgroundColor(b.background):fromColor;
+  const brightness=fromColor.reduce((sum,n,i)=>sum+mix(n,toColor[i],p)*[.213,.715,.072][i],0)*(fear?.65:1);
+  const ink=brightness<142?'#f4f3e8':'#172b32';
+  el('story-copy').style.color=ink;
+  el('scene-nav').style.color=ink;
+  el('restart').style.color=ink;
+  el('stage').dataset.transition=b?p.toFixed(3):'';
   el('world').style.transform=`translate(${offsetX}px,${offsetY}px) scale(${scale})`;
   el('stage').dataset.section=String(scene.section);
-  renderPhone(t,phone);
+  renderPhone(t,slots.get('2-phone')?.pose);
 }
 const overlay=document.createElement('div');overlay.id='phone-messages-overlay';el('world').append(overlay);
 overlay.innerHTML='<div class="phone-messages"><span class="phone-label">그 사람</span><span class="message received">개인적인 연락은<br>하지 말아주세요.</span><span class="message sent">지금 뭐 해요?</span><span class="message sent">저는 카페 왔어요.</span><span class="message sent">오늘은 뭐 했어요?</span><span class="message unread">답장 0</span></div>';
@@ -248,18 +276,11 @@ function setMode(){
   if(fear)return;fear=true;document.body.classList.add('reverse');el('perspective').textContent='그의 이야기';document.title='같은 우산, 다른 기억';
   navButtons.forEach((b,i)=>b.setAttribute('aria-label',STORY[i].fearTitle));
 }
-function render(now=performance.now()){
+function render(){
   pending=false;
-  const target=clamp(scrollY/unit()-.55,-.55,END);
-  const dt=clamp(now-lastFrame,1,50);
-  lastFrame=now;
-  const gap=Math.abs(target-lastTime);
-  // Ease wheel steps without delaying navigation jumps or the ending.
-  const t=resetting||reduced||gap>.8||gap<.002
-    ? target
-    : mix(lastTime,target,1-Math.exp(-dt/48));
+  const t=clamp(scrollY/unit()-INTRO_OFFSET,-INTRO_OFFSET,END);
   lastTime=t;
-  if(!resetting){if(target>=9.12&&!fear)armed=true;if(armed&&scrollY<lastY-2&&!fear)setMode();if(fear&&scrollY<3){el('ending').hidden=false;}}
+  if(!resetting){if(t>=9.12&&!fear)armed=true;if(armed&&scrollY<lastY-2&&!fear)setMode();if(fear&&scrollY<3){el('ending').hidden=false;}}
   el('stage').dataset.timeline=t.toFixed(3);el('stage').dataset.perspective=fear?'fear':'love';
   drawScene(t);weather(t);
   const intro=t<0;el('intro-copy').hidden=!intro;el('intro-copy').style.opacity=String(1-phase(t,-.3,0));
@@ -271,7 +292,7 @@ function render(now=performance.now()){
     const line=(fear?row.fear:row.love)[p<.5?0:1];
     if(chapter.textContent!==title)chapter.textContent=title;
     if(narrative.textContent!==line)narrative.textContent=line;
-    const edge=el('stage').dataset.transition?SCENE_FADE*.82:.14;
+    const edge=el('stage').dataset.transition?SCENE_EDGE*.82:.14;
     const textFade=smooth(clamp(Math.min(p,1-p)/edge));
     chapter.style.opacity=String(textFade);
     narrative.style.opacity=String(textFade*smooth(clamp(Math.abs(p-.5)/.10)));
@@ -283,14 +304,13 @@ function render(now=performance.now()){
   if(t>=0&&t<9)dialogue(t);
   else el('dialogue-bubble').hidden=true;
   navButtons.forEach((b,i)=>b.setAttribute('aria-current',String(t>=0&&t<9&&Math.floor(t)===i)));
-  el('reading-progress').style.width=(clamp((t+.55)/(END+.55))*100)+'%';
+  el('reading-progress').style.width=(clamp((t+INTRO_OFFSET)/(END+INTRO_OFFSET))*100)+'%';
   lastY=scrollY;resetting=false;
-  if(Math.abs(target-t)>.0001)requestRender();
 }
 function requestRender(){if(!pending){pending=true;requestAnimationFrame(render);}}
-function jump(i,p=.4){el('ending').hidden=true;scrollTo({top:(i+p+.55)*unit(),behavior:reduced?'instant':'smooth'});}
+function jump(i,p=.4){el('ending').hidden=true;scrollTo({top:(i+p+INTRO_OFFSET)*unit(),behavior:reduced?'instant':'smooth'});}
 function reset(){resetting=true;fear=false;armed=false;lastY=0;document.body.classList.remove('reverse');el('perspective').textContent='그녀의 이야기';el('ending').hidden=true;document.title='우산을 돌려주는 날';navButtons.forEach((b,i)=>b.setAttribute('aria-label',STORY[i].title));scrollTo({top:0,behavior:'instant'});render();}
 const navButtons=STORY.map((row,i)=>{const b=document.createElement('button');b.type='button';b.setAttribute('aria-label',row.title);b.innerHTML='<span aria-hidden="true"></span>';b.onclick=()=>jump(i);el('scene-nav').append(b);return b;});
 el('start').onclick=()=>jump(0);el('restart').onclick=reset;el('replay').onclick=()=>{reset();el('start').focus({preventScroll:true});};el('turn-btn').onclick=()=>{setMode();jump(8,.65);};
-function resize(){el('scroll-space').style.height=((END+.55)*unit()+innerHeight)+'px';scrollTo({top:(lastTime+.55)*unit(),behavior:'instant'});requestRender();}
-history.scrollRestoration='manual';addEventListener('scroll',requestRender,{passive:true});addEventListener('resize',resize);el('scroll-space').style.height=((END+.55)*unit()+innerHeight)+'px';reset();
+function resize(){el('scroll-space').style.height=((END+INTRO_OFFSET)*unit()+innerHeight)+'px';scrollTo({top:(lastTime+INTRO_OFFSET)*unit(),behavior:'instant'});requestRender();}
+history.scrollRestoration='manual';addEventListener('scroll',requestRender,{passive:true});addEventListener('resize',resize);el('scroll-space').style.height=((END+INTRO_OFFSET)*unit()+innerHeight)+'px';reset();
