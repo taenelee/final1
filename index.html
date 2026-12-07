@@ -1,13 +1,14 @@
 <!doctype html>
-<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#b0d2dc"><meta name="description" content="우산 하나로 시작된 이야기. 아래로, 그리고 다시 위로. 이태인의 그림으로 만나는 두 사람의 다른 기억."><title>우산을 돌려주는 날</title><link rel="preload" as="image" href="assets/art-103.webp"><link rel="preload" as="image" href="assets/art-102.png"><link rel="preload" as="font" href="assets/BR-R.otf" type="font/otf" crossorigin><link rel="stylesheet" href="illustrated.css?v=rewind-camera"><script src="story.js?v=rewind-camera" defer></script><script src="scenes.js" defer></script><script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js" defer></script><script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/ScrollTrigger.min.js" defer></script><script src="reverse-scenes.js" defer></script><script src="reverse.js?v=rewind-camera" defer></script><script src="illustrated.js?v=rewind-camera" defer></script></head>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#b0d2dc"><meta name="description" content="우산 하나로 시작된 이야기. 아래로, 그리고 다시 위로. 이태인의 그림으로 만나는 두 사람의 다른 기억."><title>우산을 돌려주는 날</title><link rel="preload" as="image" href="assets/art-103.webp"><link rel="preload" as="image" href="assets/art-102.png"><link rel="preload" as="font" href="assets/BR-R.otf" type="font/otf" crossorigin><link rel="stylesheet" href="illustrated.css?v=clear-weather"><script src="story.js?v=clear-weather" defer></script><script src="scenes.js" defer></script><script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js" defer></script><script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/ScrollTrigger.min.js" defer></script><script src="reverse-scenes.js" defer></script><script src="reverse.js?v=clear-weather" defer></script><script src="illustrated.js?v=clear-weather" defer></script></head>
 <body>
 <div class="reading-progress" aria-hidden="true"><span id="reading-progress"></span></div>
 <header><button id="restart" type="button">처음부터</button></header>
 <main id="stage" aria-label="스크롤로 이어지는 이야기">
+<div id="night-light" aria-hidden="true"></div>
 <div id="visual" aria-hidden="true"><div id="world-viewport"><div id="world"></div></div><div id="reverse-viewport"></div><div id="weather"></div></div>
 <div id="copy-pane">
-<section id="intro-copy"><h1>우산을 <br>돌려주는 날.</h1><button id="start" type="button">아래로 스크롤<span class="scroll-mark" aria-hidden="true"></span></button></section>
-<section id="story-copy" aria-label="이야기" hidden><h2 id="chapter"></h2><p id="narrative"></p></section>
+<section id="intro-copy"><h1>우산을 돌려주는 날</h1><button id="start" type="button">아래로 스크롤해서 읽기</button></section>
+<section id="story-copy" aria-label="이야기" hidden><p id="narrative"></p></section>
 <section id="turn-copy" hidden><p class="turn-quote">“우산은 그냥 가지세요. 제발 좀 내버려 두세요.”</p><h2>같은 우산, 다른 기억.</h2><button id="turn-btn" type="button">위로 스크롤해 그의 기억을 따라가세요<span class="scroll-mark up" aria-hidden="true"></span></button></section>
 </div>
 <div id="dialogue-bubble" hidden><p id="dialogue-text"></p></div>

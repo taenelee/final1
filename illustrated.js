@@ -21,17 +21,14 @@ const frameTimes={1:[-INTRO_OFFSET,.2,.6,.95,1.35,1.95,3.1,3.45,3.8],2:[4.04,4.3
 const GIRLS=new Set([98,99,100,101,102,110,115,129,146,147,148,150,151]);
 const MEN=new Set([94,95,104,111,138,139,140]);
 const BACKGROUNDS=new Set([103,107,108,109,116,133,134,135,145]);
-const clearBackdrops=new Set([133,134,135,145]);
+const clearBackdrops=new Set([133,134,145]);
 const walkingArt=new Set([99,102,115,129,148]);
 const slots=new Map(),backdrops=new Map(),frames={};
 const sceneTrack=document.createElement('div');
 sceneTrack.id='scene-track';
 el('world').prepend(sceneTrack);
-globalThis.gsap?.set(sceneTrack,{force3D:true});
-const setTrackY=globalThis.gsap?.quickSetter(sceneTrack,'y','px')
-  ||(y=>{sceneTrack.style.transform=`translate3d(0,${y}px,0)`;});
 const cameraEase=globalThis.gsap?.parseEase('sine.inOut')||smooth;
-let viewWidth=0,viewHeight=0,viewTop=0,artRise=0,copyTop=0,trackLayout=null;
+let viewWidth=0,viewHeight=0,viewTop=0,artRise=0,copyTop=0;
 let fear=false,reverseAnchor=null,pending=false,resetting=false,scale=1,offsetX=0,offsetY=0,lastDistance=0;
 const unit=()=>innerHeight*1.95;
 const pace=[{distance:0,time:-INTRO_OFFSET}];
@@ -129,7 +126,7 @@ const parkClock=parkFrames[0]['prop-136'];
 const parkHeroine=parkFrames[0].heroine;
 for(const frame of parkFrames){
   frame.background=parkBackdrop;
-  frame['prop-136']=parkClock;
+  delete frame['prop-136'];
   frame.heroine=parkHeroine;
 }
 const room=document.createElement('div');
@@ -159,7 +156,9 @@ function sprite(slot,art){
   if(slot.images.has(art))return slot.images.get(art);
   const img=document.createElement('img');
   img.alt='';img.draggable=false;img.decoding='async';img.style.opacity='0';
-  img.dataset.artwork=String(art);img.src='assets/art-'+art+(clearBackdrops.has(art)?'-clear.webp':BACKGROUNDS.has(art)?'.webp':'.png');
+  img.dataset.artwork=String(art);
+  const extension=clearBackdrops.has(art)?'-clear.webp':BACKGROUNDS.has(art)?'.webp':'.png';
+  img.src=art===135?'assets/first-snow-park.webp':'assets/art-'+art+extension;
   slot.crop.append(img);slot.images.set(art,img);
   img.decode().then(()=>{
     if(slot.node.id==='heroine'&&walkingArt.has(art))buildWalkingRig(slot,img,art);
@@ -366,14 +365,6 @@ function draw(role,n){
   slot.node.style.opacity=String(clamp(n.alpha??1));slot.node.style.zIndex=String(role==='heroine'?61:role==='single-man'?60:(background?0:(n.z??0)));
   slot.node.dataset.artwork=String(readyArt??n.art);slot.node.dataset.sourceNode=n.node||'';
 }
-function backgroundColor(n){
-  const rgb=[0,0,0];
-  for(const {art,weight} of variants(n)){
-    const color=art===135?night:sky;
-    color.forEach((value,i)=>rgb[i]+=value*weight);
-  }
-  return rgb;
-}
 function scenePresence(t,section){
   return smooth(phase(t,section-SCENE_EDGE,section+SCENE_EDGE))
     *(1-smooth(phase(t,section+1-SCENE_EDGE,section+1+SCENE_EDGE)));
@@ -449,48 +440,33 @@ function drawScene(t){
   const parkWeight=scenePresence(t,6);
   if(parkWeight){
     // Fit the clock on the left and the incoming actor on the right together.
-    const parkScale=Math.min(width/W,artHeight/H)*.95;
-    scale=mix(scale,parkScale,parkWeight);
-    focus=mix(focus,W/2,parkWeight);
-    focus=clamp(focus,Math.min(W/2,width/(2*scale)),Math.max(W/2,W-width/(2*scale)));
+    if(width<=700){
+      scale=mix(scale,Math.min(width/W,artHeight/H),parkWeight);
+      focus=mix(focus,W/2,parkWeight);
+      focus=clamp(focus,Math.min(W/2,width/(2*scale)),Math.max(W/2,W-width/(2*scale)));
+    }
     const minutes=800*phase(distance,clockStart,clockFinish);
     minuteHand.style.rotate=`${minutes}deg`;
     hourHand.style.rotate=`${146+minutes/12}deg`;
   }
   updateMeeting(progress,hero,man);
   offsetX=width/2-focus*scale;
-  offsetY=width<=700?artHeight-H*scale:(artHeight-H*scale)/2;
-  const travel=height/scale;
-  const camera=(scene.from-1+p)*travel;
-  const fromColor=backgroundColor(a.background);
-  const toColor=b?backgroundColor(b.background):fromColor;
-  const color=rgb=>`rgb(${rgb.map(Math.round).join(',')})`;
-  const panelWidth=Math.max(W,width/scale);
-  const sidePadding=(panelWidth-W)/2;
-  const layout=`${panelWidth}/${scale}/${travel}/${offsetY}`;
+  const verticalSpace=artHeight-H*scale;
+  offsetY=width<=700?verticalSpace*mix(1,.5,parkWeight):verticalSpace*.5;
   const nightTransition=Boolean(b&&(scene.from===4||scene.to===4));
-  for(const [section,{panel,art}] of backdrops){
-    if(trackLayout!==layout){
-      panel.style.width=panelWidth+'px';
-      panel.style.left=-sidePadding+'px';
-      art.style.left=sidePadding+'px';
-      panel.style.height=(travel+1/scale)+'px';
-      panel.style.top=((section-1)*travel-offsetY/scale)+'px';
-      art.style.top=(offsetY/scale)+'px';
-    }
-    // Keep both paintings in view during the lighting change, with a shorter vertical move.
+  const travel=reduced?0:height/scale*(nightTransition?.18:1);
+  for(const [section,{panel}] of backdrops){
     const entering=section===scene.to;
     const visible=section===scene.from||entering;
-    panel.hidden=!visible;
+    if(panel.hidden===visible)panel.hidden=!visible;
     if(!visible)continue;
-    const shift=reduced?-(section-1)*travel:
-      nightTransition?(entering?-1:1)*travel*.68*(entering?1-p:p):0;
-    const opacity=nightTransition?(entering?smooth(phase(p,.12,.69)):1-smooth(phase(p,.31,.88))):
+    const shift=b?(entering?1-p:-p)*travel:0;
+    const opacity=nightTransition?(entering?smooth(phase(p,.31,.76)):1-smooth(phase(p,.24,.69))):
       reduced&&entering?p:1;
-    panel.style.transform=shift?`translateY(${shift}px)`:'';
+    const transform=shift?`translate3d(0,${shift}px,0)`:'';
+    if(panel.style.transform!==transform)panel.style.transform=transform;
     setOpacity(panel,opacity);
   }
-  trackLayout=layout;
   function paintSet(section,poses){
     paint(sceneSlot(section,'background'),poses.background);
     for(const [role,pose] of Object.entries(poses)){
@@ -500,18 +476,17 @@ function drawScene(t){
   }
   paintSet(scene.from,a);
   if(b)paintSet(scene.to,b);
-  setTrackY(reduced?0:-camera);
   for(const [role,slot] of slots)if(!used.has(role)&&slot.pose){
     slot.node.style.opacity='0';
     slot.pose=null;
     showWalkingRig(slot,null,0);
   }
-  const copyProgress=nightTransition?smooth(phase(t,scene.from+2.76,scene.from+3.24)):p;
-  const luminance=rgb=>rgb[0]*.213+rgb[1]*.715+rgb[2]*.072;
-  const rawColor=fromColor.map((n,i)=>mix(n,toColor[i],copyProgress));
-  const brightness=luminance(rawColor);
-  const ink=brightness<142?'#f4f3e8':'#172b32';
-  el('stage').style.setProperty('--page-color',color(rawColor));
+  const darkness=nightTransition?(scene.to===4?p:1-p):Number(scene.from===4);
+  setOpacity(el('night-light'),darkness);
+  const ink=darkness>=.51?'#f4f3e8':'#172b32';
+  const pageColor=darkness>.5?night:sky;
+  el('stage').style.setProperty('--page-color',`rgb(${sky.join(',')})`);
+  el('visual').style.setProperty('--fade-color',`rgb(${pageColor.join(',')})`);
   el('visual').style.setProperty('--top-fade',String(b&&!reduced&&!nightTransition?smooth(phase(p,0,.18))*(1-smooth(phase(p,.83,1))):0));
   el('copy-pane').style.color=ink;
   el('restart').style.color=ink;
@@ -573,23 +548,31 @@ function renderPhone(t){
   setOpacity(overlay,smooth(phase(t,4,4.24))*(1-smooth(phase(t,4.8,5))));
   sentMessages.forEach((message,i)=>setOpacity(message,phase(t-4,.04+i*.16,.16+i*.16)));
 }
-const drops=[];
-for(let i=0;i<34;i++){const d=document.createElement('i');d.className='rain-drop';el('weather').append(d);drops.push(d);}
+const rain=document.createElement('div');
+rain.className='rain-field';
+for(let i=0;i<56;i++){
+  const drop=document.createElement('i');
+  const duration=.52+i%7*.065;
+  drop.className='rain-drop';
+  drop.style.left=(i*61%103)*1.26-14+'%';
+  drop.style.setProperty('--rain-y',i*31%100+'%');
+  drop.style.setProperty('--rain-width',i%3===0?'3px':'2px');
+  drop.style.setProperty('--rain-length',22+i%5*5+'px');
+  drop.style.setProperty('--rain-opacity',String(.56+i%4*.09));
+  drop.style.setProperty('--rain-duration',duration+'s');
+  drop.style.setProperty('--rain-delay',-duration*(i*37%100)/100+'s');
+  rain.append(drop);
+}
 const snow=document.createElement('div');
 snow.className='snow-layer';
-el('weather').append(snow);
-let rainVisible=true;
+el('weather').append(rain,snow);
 function weather(t){
-  const rain=(1-phase(t,.75,.95))*.6;
-  const snowOpacity=phase(t,6.24,6.6)*(1-phase(t,6.95,7.12));
-  const travel=reduced?0:(t+INTRO_OFFSET)*unit();
-  if(rain||rainVisible)for(const [i,drop] of drops.entries()){
-    setOpacity(drop,rain);
-    if(rain)drop.style.transform=`translate(${i*137%viewWidth}px,${(i*91+travel*.55)%viewHeight}px)`;
-  }
-  rainVisible=Boolean(rain);
+  const rainOpacity=1-smooth(phase(t,.8,1.1));
+  const snowOpacity=smooth(phase(t,6.1,6.42))*(1-smooth(phase(t,6.92,7.18)));
+  rain.hidden=rainOpacity===0;
+  snow.hidden=snowOpacity===0;
+  setOpacity(rain,rainOpacity);
   setOpacity(snow,snowOpacity);
-  if(snowOpacity)snow.style.transform=`translate3d(0,${travel*.17%300}px,0)`;
 }
 const speech=[
   {from:1.08,to:1.95,actor:'single-man',love:'우산 두 개 있어요.\n이거 쓰고 가세요.'},
@@ -678,18 +661,15 @@ function render(){
   el('story-copy').hidden=t<0||t>=9;
   if(t>=0&&t<9){
     const i=Math.floor(t),p=t-i,row=STORY[i];
-    const chapter=el('chapter'),narrative=el('narrative');
-    const title=fear?row.fearTitle:row.title;
+    const narrative=el('narrative');
     const line=(fear?row.fear:row.love)[p<.5?0:1];
-    if(chapter.textContent!==title||narrative.textContent!==line){
-      chapter.textContent=title;
+    if(narrative.textContent!==line){
       narrative.textContent=line;
       copyHeight=null;
     }
     const textFade=smooth(clamp(Math.min(p,1-p)/.14))
       *(i>=4?smooth(phase(p,.13,.30)):1)
       *(i>=3&&i<8?1-smooth(phase(p,.80,.91)):1);
-    chapter.style.opacity=String(textFade);
     narrative.style.opacity=String(textFade*smooth(clamp(Math.abs(p-.5)/.10)));
     narrative.dataset.scene=String(i);
     narrative.dataset.beat=p<.5?'first':'second';
