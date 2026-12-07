@@ -405,6 +405,13 @@ function updateMeeting(progress,hero,man){
   setOpacity(meetingHeart,smooth(phase(progress,0,.13))*(1-smooth(phase(progress,.85,1))));
 }
 
+function doorwayCamera(t,width,height){
+  return {
+    weight:smooth(phase(t,8.24,8.8)),
+    zoom:Math.min(width/W,(height-artRise)/H)
+  };
+}
+
 function drawScene(t){
   const scene=sceneAt(t),{a,b,p}=scene,used=new Set();
   const paint=(role,pose)=>{draw(role,pose);used.add(role);};
@@ -450,9 +457,12 @@ function drawScene(t){
     hourHand.style.rotate=`${146+minutes/12}deg`;
   }
   updateMeeting(progress,hero,man);
+  const door=doorwayCamera(t,width,height);
+  scale=mix(scale,door.zoom,door.weight);
+  focus=mix(focus,W/2,door.weight);
   offsetX=width/2-focus*scale;
   const verticalSpace=artHeight-H*scale;
-  offsetY=width<=700?verticalSpace*mix(1,.5,parkWeight):verticalSpace*.5;
+  offsetY=width<=700?verticalSpace*mix(1,.5,Math.max(parkWeight,door.weight)):verticalSpace*.5;
   const nightTransition=Boolean(b&&(scene.from===4||scene.to===4));
   const travel=reduced?0:height/scale*(nightTransition?.18:1);
   for(const [section,{panel}] of backdrops){
@@ -629,13 +639,13 @@ function drawReverse(t){
   reverseActors=layout.actors;
   el('visual').style.setProperty('--top-fade','0');
   const stage=el('stage');
-  stage.style.setProperty('--page-color','#245450');
+  stage.style.setProperty('--page-color','var(--reverse-paper)');
   stage.dataset.section=String(layout.section);
   stage.dataset.transition=layout.transition?.toFixed(3)||'';
   for(const name of ['copy-pane','restart','scene-nav'])el(name).style.color='#f4f3e8';
 }
 function setMode(){
-  if(fear)return;fear=true;document.body.classList.add('reverse');document.title='같은 우산, 다른 기억';
+  if(fear)return;fear=true;document.body.classList.add('reverse');document.title='우산을 돌려주는 날';
   navButtons.forEach((b,i)=>b.setAttribute('aria-label',STORY[i].fearTitle));
 }
 let activeChapter=-1;
@@ -649,7 +659,6 @@ function render(){
   if(!resetting){
     if(!fear&&rawTime>=9.12)reverseAnchor=Math.max(reverseAnchor??0,scrollY);
     if(!fear&&reverseAnchor!==null&&scrollY<reverseAnchor-2)setMode();
-    if(fear&&scrollY<3)el('ending').hidden=false;
   }
   el('stage').dataset.timeline=t.toFixed(3);el('stage').dataset.perspective=fear?'fear':'love';
   if(fear)drawReverse(t);
@@ -657,22 +666,34 @@ function render(){
     drawScene(t);weather(t);
     if(t>=7.85)prepareReverse();
   }
-  const intro=t<0;el('intro-copy').hidden=!intro;el('intro-copy').style.opacity=String(1-phase(t,-.3,0));
+  const ending=el('ending');
+  const endFade=fear?1-smooth(phase(t,-INTRO_OFFSET,-.1)):0;
+  ending.hidden=endFade===0;
+  ending.style.setProperty('--ending-shade',String(endFade*.66));
+  el('replay').style.opacity=String(smooth(phase(endFade,.24,.94)));
+  el('replay').disabled=endFade<.4;
+  document.body.classList.toggle('story-ended',endFade>0);
+  const intro=!fear&&t<0;el('intro-copy').hidden=!intro;el('intro-copy').style.opacity=String(1-phase(t,-.3,0));
   el('story-copy').hidden=t<0||t>=9;
   if(t>=0&&t<9){
     const i=Math.floor(t),p=t-i,row=STORY[i];
     const narrative=el('narrative');
-    const line=(fear?row.fear:row.love)[p<.5?0:1];
+    const lines=fear?row.fear:row.love;
+    const cursor=(fear?1-p:p)*lines.length;
+    const beat=Math.min(Math.floor(cursor),lines.length-1);
+    const within=cursor-beat;
+    const line=lines[beat];
     if(narrative.textContent!==line){
       narrative.textContent=line;
       copyHeight=null;
     }
     const textFade=smooth(clamp(Math.min(p,1-p)/.14))
-      *(i>=4?smooth(phase(p,.13,.30)):1)
-      *(i>=3&&i<8?1-smooth(phase(p,.80,.91)):1);
-    narrative.style.opacity=String(textFade*smooth(clamp(Math.abs(p-.5)/.10)));
+      *(!fear&&i>=4?smooth(phase(p,.13,.30)):1)
+      *(!fear&&i>=3&&i<8?1-smooth(phase(p,.80,.91)):1);
+    const beatFade=lines.length===1?1:smooth(clamp(Math.min(within,1-within)/.18));
+    narrative.style.opacity=String(textFade*beatFade);
     narrative.dataset.scene=String(i);
-    narrative.dataset.beat=p<.5?'first':'second';
+    narrative.dataset.beat=String(beat+1);
   }
   el('turn-copy').hidden=t<9||fear;
   el('turn-copy').style.opacity=String(smooth(phase(t,9,9.16)));
@@ -691,7 +712,7 @@ function requestRender(){if(!pending){pending=true;requestAnimationFrame(render)
 function jump(i,p=.4){el('ending').hidden=true;scrollTo({top:mapPace(i+p,'time','distance')*unit(),behavior:reduced?'instant':'smooth'});}
 function reset(){resetting=true;fear=false;reverseAnchor=null;document.body.classList.remove('reverse');el('ending').hidden=true;document.title='우산을 돌려주는 날';navButtons.forEach((b,i)=>b.setAttribute('aria-label',STORY[i].title));seek(0);render();}
 const navButtons=STORY.map((row,i)=>{const b=document.createElement('button');b.type='button';b.setAttribute('aria-label',row.title);b.innerHTML='<span aria-hidden="true"></span>';b.onclick=()=>jump(i);el('scene-nav').append(b);return b;});
-el('start').onclick=()=>jump(0);el('restart').onclick=reset;el('replay').onclick=()=>{reset();el('start').focus({preventScroll:true});};el('turn-btn').onclick=()=>{setMode();jump(8,.65);};
+el('start').onclick=()=>jump(0);el('restart').onclick=reset;el('replay').onclick=()=>{reset();el('start').focus({preventScroll:true});};el('turn-btn').onclick=()=>{setMode();jump(8,.93);};
 function measureView(){
   const viewport=el('visual');
   viewWidth=viewport.clientWidth;

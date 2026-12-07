@@ -26,7 +26,7 @@ const reverseVisual=(()=>{
         const img=new Image();
         img.alt='';
         img.decoding='async';
-        img.src='assets/'+file;
+        img.src='assets/'+file+(file.startsWith('reverse-')?'?v=display-p3':'');
         if(crop){
           const [sx,sy,x,y]=crop;
           img.style.width=100/sx+'%';
@@ -48,12 +48,23 @@ const reverseVisual=(()=>{
       chat.innerHTML='<span>그 사람</span><p>연락은 그만해 주세요.</p><p>지금 뭐 해요?</p><p>저는 카페 왔어요.</p><p>오늘은 뭐 했어요?</p>';
       panel.append(chat);
     }
+    const clock=index===3?addReverseClock(panel,frames[0].find(([role])=>role==='179')):null;
     root.append(panel,actors);
     return {
-      panel,actors,sprites,frames,chat,
+      panel,actors,sprites,frames,chat,clock,
       firstActors:actorPoses(frames[0]),
       lastActors:actorPoses(frames.at(-1))
     };
+  }
+
+  function addReverseClock(panel,[,,x,y,w,h]){
+    const clock=document.createElement('div');
+    clock.className='park-clock-hands reverse-clock-hands';
+    clock.style.left=(x+w*.501)+'px';
+    clock.style.top=(y+h*.5)+'px';
+    clock.innerHTML='<i class="clock-hour"></i><i class="clock-minute"></i><i class="clock-second"></i><i class="clock-hub"></i>';
+    panel.append(clock);
+    return clock;
   }
 
   function prepare(){
@@ -114,6 +125,11 @@ const reverseVisual=(()=>{
       actors[role]={x,y,w,h};
     }
     for(const {slot} of scene.sprites.values())if(!visible.has(slot))slot.hidden=true;
+    if(scene.clock){
+      scene.clock.style.setProperty('--hour-angle',(151+p*65)+'deg');
+      scene.clock.style.setProperty('--minute-angle',(4+p*780)+'deg');
+      scene.clock.style.setProperty('--second-angle',(236+p*2580)+'deg');
+    }
     if(scene.chat&&actors.phone){
       const {x,y,w,h}=actors.phone;
       scene.chat.style.transform=`translate(${x+w*.234}px,${y+h*.245}px)`;
@@ -138,9 +154,10 @@ const reverseVisual=(()=>{
 
   function draw(t,width,height){
     if(!scenes)prepare();
-    const zoom=Math.min(width/artWidth,height/artHeight);
+    const door=doorwayCamera(t,width,height);
+    const zoom=mix(Math.min(width/artWidth,height/artHeight),door.zoom,door.weight);
     const left=(width-artWidth*zoom)/2;
-    const top=(height-artHeight*zoom)/2;
+    const top=(height-artHeight*zoom-artRise*door.weight)/2;
     const boundary=boundaries.slice(1,-1).findIndex(value=>Math.abs(t-value)<edge);
     const selected=Math.min(scenes.length-1,boundaries.slice(1,-1).filter(value=>t>=value).length);
     const crossing=boundary>=0;
