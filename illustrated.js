@@ -7,14 +7,17 @@ const smooth=p=>p*p*(3-2*p);
 const phase=(n,a,b)=>clamp((n-a)/(b-a));
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const W=3840,H=2160,END=9.4;
-const SCENE_FADE=.24;
+const SCENE_FADE=.32;
+const sharedActors=new Set(['heroine','single-man']);
+const sceneSlot=(section,role)=>sharedActors.has(role)?role:section+"-"+role;
 const sky=[176,210,220], night=[0,31,40], reverseCafe=[36,84,80];
 const frameTimes={1:[-.55,.2,.6,.95,1.35,1.95,3.1,3.45,3.8],2:[4.04,4.3,4.65,4.98],3:[5.08,5.38,5.66,5.95],4:[6.04,6.25,6.4,6.55,6.7,6.93],5:[7.05,7.28,7.48,7.68,7.94],6:[8.03,8.15,8.27,8.4,8.53,8.67,8.8,8.94]};
 const GIRLS=new Set([98,99,100,101,102,110,115,129,146,147,148,150,151]);
 const MEN=new Set([94,95,104,111,138,139,140]);
 const BACKGROUNDS=new Set([103,107,108,109,116,133,134,135,145]);
-const slots=new Map(),artIds=new Set(),frames={};
+const slots=new Map(),frames={};
 let fear=false,armed=false,lastY=0,pending=false,resetting=false,scale=1,offsetX=0,offsetY=0,lastTime=-.55;
+let lastFrame=0;
 const unit=()=>innerHeight*1.85;
 function roleOf(n,counts){
   if(GIRLS.has(n.art))return 'heroine';
@@ -25,28 +28,26 @@ function roleOf(n,counts){
   return 'prop-'+n.art;
 }
 for(const [section,rows] of Object.entries(FIGMA_SCENES)){
-  frames[section]=rows.map(frame=>{const counts={},map={};frame.layers.forEach((n,i)=>{const role=roleOf(n,counts);map[role]={...n,z:i*10,alpha:1};artIds.add(n.art);});return map;});
+  frames[section]=rows.map(frame=>{const counts={},map={};frame.layers.forEach((n,i)=>{const role=roleOf(n,counts);map[role]={...n,z:i*10,alpha:1};});return map;});
 }
-// Extra authored states: the fearful return, and the closed/open present.
-[115,116,131,132].forEach(n=>artIds.add(n));
 function ensureSlot(role){
   if(slots.has(role))return slots.get(role);
-  const node=document.createElement('div');node.className='art-slot'+(role==='background'?' backdrop':'');node.id=role;
+  const node=document.createElement('div');node.className='art-slot'+(role.endsWith('-background')?' backdrop':'');node.id=role;
   const crop=document.createElement('div');crop.className='art-crop';
-  crop.style.isolation='isolate';
   node.append(crop);el('world').append(node);
   const state={node,crop,images:new Map(),pose:null};slots.set(role,state);return state;
 }
 function sprite(slot,art){
   if(slot.images.has(art))return slot.images.get(art);
-  const img=document.createElement('img');img.src='assets/art-'+art+'.png';img.alt='';img.draggable=false;img.decoding='async';img.hidden=true;img.dataset.artwork=String(art);slot.crop.append(img);slot.images.set(art,img);return img;
+  const img=document.createElement('img');img.src='assets/art-'+art+'.png';img.alt='';img.draggable=false;img.decoding='sync';img.style.opacity='0';img.dataset.artwork=String(art);slot.crop.append(img);slot.images.set(art,img);return img;
 }
-const preload=[];
-for(const art of artIds){const im=new Image();im.src='assets/art-'+art+'.png';preload.push(im);}
-for(const maps of Object.values(frames))for(const frame of maps)for(const [role,n] of Object.entries(frame)){
-  sprite(ensureSlot(role),n.art);
+for(const [section,maps] of Object.entries(frames)){
+  for(const frame of maps)for(const [role,n] of Object.entries(frame)){
+    sprite(ensureSlot(sceneSlot(section,role)),n.art);
+  }
 }
-sprite(ensureSlot('heroine'),115);sprite(ensureSlot('background'),116);
+sprite(ensureSlot('heroine'),115);
+sprite(ensureSlot('1-background'),116);
 const fullCrop=[[1,0,0],[0,1,0]];
 const variants=n=>n.variants||[{art:n.art,crop:n.crop,weight:1}];
 function lerpPose(a,b,p,wideFade=false){
@@ -87,10 +88,10 @@ function sceneAt(t){
   for(let boundary=4;boundary<=8;boundary++){
     if(Math.abs(t-boundary)>=SCENE_FADE)continue;
     const p=smooth(phase(t,boundary-SCENE_FADE,boundary+SCENE_FADE));
-    return {a:sample(boundary-3,t),b:sample(boundary-2,t),p,section:boundary-(p<.5?3:2)};
+    return {a:sample(boundary-3,t),b:sample(boundary-2,t),p,from:boundary-3,to:boundary-2,section:boundary-(p<.5?3:2)};
   }
   const section=t<4?1:Math.min(6,Math.floor(t)-2);
-  return {a:sample(section,t),b:null,p:0,section};
+  return {a:sample(section,t),b:null,p:0,from:section,to:null,section};
 }
 function artworkFor(role,art){
   if(fear&&role==='background'&&art===103)return 116;
@@ -99,6 +100,7 @@ function artworkFor(role,art){
 }
 function draw(role,n){
   const slot=ensureSlot(role);slot.pose=n;
+  const kind=role.endsWith('-background')?'background':role;
   if(!n||(fear&&n.art===114)||(n.alpha??1)<.005){
     slot.node.style.opacity='0';
     return;
@@ -106,26 +108,28 @@ function draw(role,n){
   const visible=new Map();
   const layers=variants(n);
   layers.forEach((layer,index)=>{
-    if(layer.weight<.005)return;
-    const art=artworkFor(role,layer.art);
+    if(layer.weight<=0)return;
+    const art=artworkFor(kind,layer.art);
     const previous=visible.get(art);
     visible.set(art,{...layer,index,weight:layer.weight+(previous?.weight||0)});
   });
+  let paintedWeight=0;
   for(const [art,layer] of visible){
+    paintedWeight+=layer.weight;
     const img=sprite(slot,art),c=layer.crop||fullCrop,sx=c[0][0],sy=c[1][1];
     img.style.width=(100/sx)+'%';
     img.style.height=(100/sy)+'%';
     img.style.left=(-c[0][2]/sx*100)+'%';
     img.style.top=(-c[1][2]/sy*100)+'%';
-    img.style.opacity=String(layer.weight);
-    img.style.mixBlendMode=visible.size>1?'plus-lighter':'normal';
+    // Opaque background variants blend without revealing a pale frame underneath.
+    img.style.opacity=String(kind==='background'?layer.weight/paintedWeight:layer.weight);
     img.style.zIndex=String(layer.index);
   }
-  for(const [id,img] of slot.images)img.hidden=!visible.has(id);
+  for(const [id,img] of slot.images)if(!visible.has(id)&&img.style.opacity!=='0')img.style.opacity='0';
   slot.node.style.width=n.w+'px';slot.node.style.height=n.h+'px';
   slot.node.style.transform=`translate(${n.x}px,${n.y}px) rotate(${-n.r}deg)`;
   slot.node.style.opacity=String(clamp(n.alpha??1));slot.node.style.zIndex=String(n.z??0);
-  slot.node.dataset.artwork=String(artworkFor(role,n.art));slot.node.dataset.sourceNode=n.node||'';
+  slot.node.dataset.artwork=String(artworkFor(kind,n.art));slot.node.dataset.sourceNode=n.node||'';
 }
 function backgroundColor(n){
   const rgb=[0,0,0];
@@ -142,14 +146,29 @@ function scenePresence(t,section){
 }
 function drawScene(t){
   const scene=sceneAt(t),{a,b,p}=scene,used=new Set();
-  for(const role of new Set([...Object.keys(a),...Object.keys(b||{})])){
-    if(role==='background')continue;
-    const n=b?lerpPose(a[role],b[role],p,!GIRLS.has(a[role]?.art)&&!GIRLS.has(b[role]?.art)):a[role];draw(role,n);used.add(role);
+  const paint=(role,pose)=>{draw(role,pose);used.add(role);};
+  function moveEnvironment(section,poses,shift,alpha){
+    for(const [role,pose] of Object.entries(poses)){
+      if(sharedActors.has(role)||!pose)continue;
+      paint(sceneSlot(section,role),{
+        ...pose,
+        y:pose.y+shift,
+        alpha:(pose.alpha??1)*alpha,
+        z:role==='background'?-20+section:pose.z
+      });
+    }
   }
-  const background=b?lerpPose(a.background,b.background,p,true):a.background;
-  draw('background',{...background,z:-20});
-  used.add('background');
-  const color=backgroundColor(background).map(n=>Math.round(n*(fear?.65:1)));
+  // A downward scroll moves the old set up and brings the next set in from below.
+  // Both sets retain their own coordinates while the characters stay on one track.
+  const travel=reduced?0:H*.78;
+  moveEnvironment(scene.from,a,-p*travel,1-p);
+  if(b)moveEnvironment(scene.to,b,(1-p)*travel,p);
+  for(const role of sharedActors){
+    paint(role,b?lerpPose(a[role],b[role],p):a[role]);
+  }
+  const fromColor=backgroundColor(a.background);
+  const toColor=b?backgroundColor(b.background):fromColor;
+  const color=fromColor.map((n,i)=>Math.round(mix(n,toColor[i],p)*(fear?.65:1)));
   el('stage').style.backgroundColor=`rgb(${color.join(',')})`;
   const brightness=color[0]*.213+color[1]*.715+color[2]*.072;
   const ink=brightness<142?'#f4f3e8':'#172b32';
@@ -158,7 +177,7 @@ function drawScene(t){
   el('restart').style.color=ink;
   el('stage').dataset.transition=b?p.toFixed(3):'';
   for(const [role,slot] of slots)if(!used.has(role)){slot.node.style.opacity='0';slot.pose=null;}
-  const hero=slots.get('heroine')?.pose,man=slots.get('single-man')?.pose,phone=slots.get('phone')?.pose;
+  const hero=slots.get('heroine')?.pose,man=slots.get('single-man')?.pose,phone=slots.get('2-phone')?.pose;
   scale=Math.min(innerWidth/W,(innerHeight-10)/H);
   let focus=W/2;
   if(innerWidth<=700){
@@ -199,7 +218,7 @@ const speech=[
   {from:2.02,to:2.46,who:'여자',actor:'heroine',love:'그럼 언제 돌려드리면 돼요?'},
   {from:2.46,to:2.98,who:'남자',actor:'single-man',love:'이 카페 거의 매일 와요.\n편할 때 두고 가세요.'},
   {from:3.02,to:3.8,who:'여자',actor:'heroine',love:'고마워서 그런데,\n전화번호라도 알려주세요.',fear:['전화번호라도…','번호만 알려주시면…','한 번만요.']},
-  {from:4.18,to:4.92,who:'남자',actor:'phone',fear:'개인적으로 연락하지\n않으셨으면 좋겠어요.',reverseOnly:true},
+  {from:4.18,to:4.92,who:'남자',actor:'2-phone',fear:'개인적으로 연락하지\n않으셨으면 좋겠어요.',reverseOnly:true},
   {from:5.55,to:5.92,who:'여자',actor:'heroine',love:'생일 축하해요.'},
   {from:6.65,to:6.94,who:'여자',actor:'heroine',love:'같이 첫눈 보고 싶었어요.',fear:'기다리고 있었어요.'},
   {from:7.65,to:7.94,who:'여자',actor:'heroine',love:'여기서 또 만나네요!',fear:'이 길로 가시는구나.'},
@@ -215,6 +234,7 @@ function dialogue(t){
   if(line.textContent!==text)line.textContent=text;
   bubble.hidden=false;
   const actor=slots.get(entry.actor)?.pose||slots.get('heroine')?.pose;
+  if(!actor){bubble.hidden=true;return;}
   const head={x:offsetX+(actor.x+actor.w*.53)*scale,y:offsetY+(actor.y+actor.h*.12)*scale};
   const box=bubble.getBoundingClientRect(),copy=el('story-copy').getBoundingClientRect(),margin=innerWidth<=700?18:28;
   const left=clamp(head.x-box.width*.5,margin,innerWidth-box.width-44);
@@ -228,9 +248,18 @@ function setMode(){
   if(fear)return;fear=true;document.body.classList.add('reverse');el('perspective').textContent='그의 이야기';document.title='같은 우산, 다른 기억';
   navButtons.forEach((b,i)=>b.setAttribute('aria-label',STORY[i].fearTitle));
 }
-function render(){
-  pending=false;const t=clamp(scrollY/unit()-.55,-.55,END);lastTime=t;
-  if(!resetting){if(t>=9.12&&!fear)armed=true;if(armed&&scrollY<lastY-2&&!fear)setMode();if(fear&&scrollY<3){el('ending').hidden=false;}}
+function render(now=performance.now()){
+  pending=false;
+  const target=clamp(scrollY/unit()-.55,-.55,END);
+  const dt=clamp(now-lastFrame,1,50);
+  lastFrame=now;
+  const gap=Math.abs(target-lastTime);
+  // Ease wheel steps without delaying navigation jumps or the ending.
+  const t=resetting||reduced||gap>.8||gap<.002
+    ? target
+    : mix(lastTime,target,1-Math.exp(-dt/48));
+  lastTime=t;
+  if(!resetting){if(target>=9.12&&!fear)armed=true;if(armed&&scrollY<lastY-2&&!fear)setMode();if(fear&&scrollY<3){el('ending').hidden=false;}}
   el('stage').dataset.timeline=t.toFixed(3);el('stage').dataset.perspective=fear?'fear':'love';
   drawScene(t);weather(t);
   const intro=t<0;el('intro-copy').hidden=!intro;el('intro-copy').style.opacity=String(1-phase(t,-.3,0));
@@ -242,8 +271,10 @@ function render(){
     const line=(fear?row.fear:row.love)[p<.5?0:1];
     if(chapter.textContent!==title)chapter.textContent=title;
     if(narrative.textContent!==line)narrative.textContent=line;
-    chapter.style.opacity=String(smooth(clamp(Math.min(p,1-p)/.14)));
-    narrative.style.opacity=String(smooth(clamp(Math.min(p,1-p,Math.abs(p-.5))/.10)));
+    const edge=el('stage').dataset.transition?SCENE_FADE*.82:.14;
+    const textFade=smooth(clamp(Math.min(p,1-p)/edge));
+    chapter.style.opacity=String(textFade);
+    narrative.style.opacity=String(textFade*smooth(clamp(Math.abs(p-.5)/.10)));
     narrative.dataset.scene=String(i);
     narrative.dataset.beat=p<.5?'first':'second';
   }
@@ -254,6 +285,7 @@ function render(){
   navButtons.forEach((b,i)=>b.setAttribute('aria-current',String(t>=0&&t<9&&Math.floor(t)===i)));
   el('reading-progress').style.width=(clamp((t+.55)/(END+.55))*100)+'%';
   lastY=scrollY;resetting=false;
+  if(Math.abs(target-t)>.0001)requestRender();
 }
 function requestRender(){if(!pending){pending=true;requestAnimationFrame(render);}}
 function jump(i,p=.4){el('ending').hidden=true;scrollTo({top:(i+p+.55)*unit(),behavior:reduced?'instant':'smooth'});}
