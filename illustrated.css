@@ -113,6 +113,7 @@ h1{font-size:clamp(32px,4.4vw,57px);font-weight:400;line-height:1.2;letter-spaci
 
 :root{--reverse-paper:#055550}
 @supports(color:color(display-p3 0 0 0)){:root{--reverse-paper:color(display-p3 .141176 .329412 .313725)}}
+.reverse-panel>.reverse-clock-hands{overflow:visible}
 .reverse-clock-hands .clock-hour{rotate:var(--hour-angle)}
 .reverse-clock-hands .clock-minute{rotate:var(--minute-angle)}
 .reverse-clock-hands .clock-second{bottom:0;left:-3.5px;width:7px;height:224px;border-radius:999px;transform-origin:50% 100%;rotate:var(--second-angle)}
