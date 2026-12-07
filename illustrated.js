@@ -6,7 +6,9 @@ const mix=(a,b,p)=>a+(b-a)*p;
 const smooth=p=>p*p*(3-2*p);
 const phase=(n,a,b)=>clamp((n-a)/(b-a));
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
-const W=3840,H=2160,TOTAL=9,END=9.4;
+const W=3840,H=2160,END=9.4;
+const SCENE_FADE=.24;
+const sky=[176,210,220], night=[0,31,40], reverseCafe=[36,84,80];
 const frameTimes={1:[-.55,.2,.6,.95,1.35,1.95,3.1,3.45,3.8],2:[4.04,4.3,4.65,4.98],3:[5.08,5.38,5.66,5.95],4:[6.04,6.25,6.4,6.55,6.7,6.93],5:[7.05,7.28,7.48,7.68,7.94],6:[8.03,8.15,8.27,8.4,8.53,8.67,8.8,8.94]};
 const GIRLS=new Set([98,99,100,101,102,110,115,129,146,147,148,150,151]);
 const MEN=new Set([94,95,104,111,138,139,140]);
@@ -29,9 +31,11 @@ for(const [section,rows] of Object.entries(FIGMA_SCENES)){
 [115,116,131,132].forEach(n=>artIds.add(n));
 function ensureSlot(role){
   if(slots.has(role))return slots.get(role);
-  const node=document.createElement('div');node.className='art-slot'+(role.startsWith('background')?' backdrop':'');node.id=role;
-  const crop=document.createElement('div');crop.className='art-crop';node.append(crop);el('world').append(node);
-  const state={node,crop,images:new Map(),current:null,pose:null};slots.set(role,state);return state;
+  const node=document.createElement('div');node.className='art-slot'+(role==='background'?' backdrop':'');node.id=role;
+  const crop=document.createElement('div');crop.className='art-crop';
+  crop.style.isolation='isolate';
+  node.append(crop);el('world').append(node);
+  const state={node,crop,images:new Map(),pose:null};slots.set(role,state);return state;
 }
 function sprite(slot,art){
   if(slot.images.has(art))return slot.images.get(art);
@@ -40,17 +44,32 @@ function sprite(slot,art){
 const preload=[];
 for(const art of artIds){const im=new Image();im.src='assets/art-'+art+'.png';preload.push(im);}
 for(const maps of Object.values(frames))for(const frame of maps)for(const [role,n] of Object.entries(frame)){
-  if(role==='background'){sprite(ensureSlot('background-a'),n.art);sprite(ensureSlot('background-b'),n.art);}
-  else sprite(ensureSlot(role),n.art);
+  sprite(ensureSlot(role),n.art);
 }
-sprite(ensureSlot('heroine'),115);sprite(ensureSlot('background-a'),116);sprite(ensureSlot('background-b'),116);
-function lerpPose(a,b,p){
-  if(!a&&!b)return null;
-  if(!a)return {...b,alpha:p};
-  if(!b)return {...a,alpha:1-p};
+sprite(ensureSlot('heroine'),115);sprite(ensureSlot('background'),116);
+const fullCrop=[[1,0,0],[0,1,0]];
+const variants=n=>n.variants||[{art:n.art,crop:n.crop,weight:1}];
+function lerpPose(a,b,p,wideFade=false){
+  if(!a)return b&&{...b,alpha:(b.alpha??1)*p};
+  if(!b)return {...a,alpha:(a.alpha??1)*(1-p)};
+  const from=variants(a),to=variants(b);
+  const fade=wideFade?p:smooth(phase(p,.42,.58));
   const n={...((p<.5)?a:b),alpha:mix(a.alpha??1,b.alpha??1,p)};
   for(const k of ['x','y','w','h','r'])n[k]=mix(a[k],b[k],p);
-  if(a.crop||b.crop){const ca=a.crop||[[1,0,0],[0,1,0]],cb=b.crop||[[1,0,0],[0,1,0]];n.crop=ca.map((row,i)=>row.map((v,j)=>mix(v,cb[i][j],p)));}
+  if(from.length===1&&to.length===1&&from[0].art===to[0].art){
+    const ca=from[0].crop||fullCrop,cb=to[0].crop||fullCrop;
+    n.crop=ca.map((row,i)=>row.map((v,j)=>mix(v,cb[i][j],p)));
+    delete n.variants;
+  }else{
+    const layers=new Map();
+    for(const [list,amount] of [[from,1-fade],[to,fade]]){
+      for(const layer of list){
+        const previous=layers.get(layer.art);
+        layers.set(layer.art,{...layer,weight:layer.weight*amount+(previous?.weight||0)});
+      }
+    }
+    n.variants=[...layers.values()];
+  }
   return n;
 }
 function sample(section,t){
@@ -59,49 +78,100 @@ function sample(section,t){
   if(t>=keys.at(-1))return maps.at(-1);
   let i=1;while(t>keys[i])i++;
   const p=smooth(phase(t,keys[i-1],keys[i])),a=maps[i-1],b=maps[i],out={};
-  for(const role of new Set([...Object.keys(a),...Object.keys(b)]))out[role]=lerpPose(a[role],b[role],p);
+  for(const role of new Set([...Object.keys(a),...Object.keys(b)])){
+    out[role]=lerpPose(a[role],b[role],p,role==='background');
+  }
   return out;
 }
 function sceneAt(t){
-  for(let b=4;b<=8;b++)if(t>b-.13&&t<b+.13){const p=smooth(phase(t,b-.13,b+.13));return {a:sample(b-3,t),b:sample(b-2,t),p,section:b-3};}
-  const section=t<4?1:Math.min(6,Math.floor(t)-2);return {a:sample(section,t),b:null,p:0,section};
+  for(let boundary=4;boundary<=8;boundary++){
+    if(Math.abs(t-boundary)>=SCENE_FADE)continue;
+    const p=smooth(phase(t,boundary-SCENE_FADE,boundary+SCENE_FADE));
+    return {a:sample(boundary-3,t),b:sample(boundary-2,t),p,section:boundary-(p<.5?3:2)};
+  }
+  const section=t<4?1:Math.min(6,Math.floor(t)-2);
+  return {a:sample(section,t),b:null,p:0,section};
+}
+function artworkFor(role,art){
+  if(fear&&role==='background'&&art===103)return 116;
+  if(fear&&role==='heroine'&&[100,101,102].includes(art))return 115;
+  return art;
 }
 function draw(role,n){
   const slot=ensureSlot(role);slot.pose=n;
-  if(!n||(fear&&n.art===114)||(n.alpha??1)<.005){slot.node.style.opacity='0';return;}
-  let art=n.art;if(fear&&role.startsWith('background')&&art===103)art=116;
-  if(fear&&role==='heroine'&&lastTime<.85)art=115;
-  for(const [id,img] of slot.images)img.hidden=id!==art;
-  const img=sprite(slot,art);img.hidden=false;slot.current=art;
-  const c=n.crop||[[1,0,0],[0,1,0]],sx=c[0][0],sy=c[1][1];
-  img.style.width=(100/sx)+'%';img.style.height=(100/sy)+'%';img.style.left=(-c[0][2]/sx*100)+'%';img.style.top=(-c[1][2]/sy*100)+'%';
-  slot.node.style.width=n.w+'px';slot.node.style.height=n.h+'px';slot.node.style.transform=`translate(${n.x}px,${n.y}px) rotate(${-n.r}deg)`;
+  if(!n||(fear&&n.art===114)||(n.alpha??1)<.005){
+    slot.node.style.opacity='0';
+    return;
+  }
+  const visible=new Map();
+  const layers=variants(n);
+  layers.forEach((layer,index)=>{
+    if(layer.weight<.005)return;
+    const art=artworkFor(role,layer.art);
+    const previous=visible.get(art);
+    visible.set(art,{...layer,index,weight:layer.weight+(previous?.weight||0)});
+  });
+  for(const [art,layer] of visible){
+    const img=sprite(slot,art),c=layer.crop||fullCrop,sx=c[0][0],sy=c[1][1];
+    img.style.width=(100/sx)+'%';
+    img.style.height=(100/sy)+'%';
+    img.style.left=(-c[0][2]/sx*100)+'%';
+    img.style.top=(-c[1][2]/sy*100)+'%';
+    img.style.opacity=String(layer.weight);
+    img.style.mixBlendMode=visible.size>1?'plus-lighter':'normal';
+    img.style.zIndex=String(layer.index);
+  }
+  for(const [id,img] of slot.images)img.hidden=!visible.has(id);
+  slot.node.style.width=n.w+'px';slot.node.style.height=n.h+'px';
+  slot.node.style.transform=`translate(${n.x}px,${n.y}px) rotate(${-n.r}deg)`;
   slot.node.style.opacity=String(clamp(n.alpha??1));slot.node.style.zIndex=String(n.z??0);
-  slot.node.dataset.artwork=String(art);slot.node.dataset.sourceNode=n.node||'';
+  slot.node.dataset.artwork=String(artworkFor(role,n.art));slot.node.dataset.sourceNode=n.node||'';
+}
+function backgroundColor(n){
+  const rgb=[0,0,0];
+  for(const {art,weight} of variants(n)){
+    const image=artworkFor('background',art);
+    const color=image===135?night:image===116?reverseCafe:sky;
+    color.forEach((value,i)=>rgb[i]+=value*weight);
+  }
+  return rgb;
+}
+function scenePresence(t,section){
+  return smooth(phase(t,section-SCENE_FADE,section+SCENE_FADE))
+    *(1-smooth(phase(t,section+1-SCENE_FADE,section+1+SCENE_FADE)));
 }
 function drawScene(t){
   const scene=sceneAt(t),{a,b,p}=scene,used=new Set();
   for(const role of new Set([...Object.keys(a),...Object.keys(b||{})])){
     if(role==='background')continue;
-    const n=b?lerpPose(a[role],b[role],p):a[role];draw(role,n);used.add(role);
+    const n=b?lerpPose(a[role],b[role],p,!GIRLS.has(a[role]?.art)&&!GIRLS.has(b[role]?.art)):a[role];draw(role,n);used.add(role);
   }
-  const bgA={...a.background,y:a.background.y-(b?H*p:0),z:-20};
-  draw('background-a',bgA);used.add('background-a');
-  draw('background-b',b?{...b.background,y:b.background.y+H*(1-p),z:-19}:null);used.add('background-b');
+  const background=b?lerpPose(a.background,b.background,p,true):a.background;
+  draw('background',{...background,z:-20});
+  used.add('background');
+  const color=backgroundColor(background).map(n=>Math.round(n*(fear?.65:1)));
+  el('stage').style.backgroundColor=`rgb(${color.join(',')})`;
+  const brightness=color[0]*.213+color[1]*.715+color[2]*.072;
+  const ink=brightness<142?'#f4f3e8':'#172b32';
+  el('story-copy').style.color=ink;
+  el('scene-nav').style.color=ink;
+  el('restart').style.color=ink;
+  el('stage').dataset.transition=b?p.toFixed(3):'';
   for(const [role,slot] of slots)if(!used.has(role)){slot.node.style.opacity='0';slot.pose=null;}
   const hero=slots.get('heroine')?.pose,man=slots.get('single-man')?.pose,phone=slots.get('phone')?.pose;
   scale=Math.min(innerWidth/W,(innerHeight-10)/H);
   let focus=W/2;
   if(innerWidth<=700){
     scale=Math.max(scale,innerHeight*.60/H);
-    if(hero){focus=hero.x+hero.w*.54;if(man&&(man.alpha??1)>.2)focus=mix(focus,man.x+man.w*.5,.4);}
-    if(t>=4&&t<5&&phone)focus=mix(focus,phone.x+phone.w*.5,.5);
-    if(t>=5&&t<6)focus=mix(focus,2750,.4);
-    if(t>=8&&t<9)focus=mix(focus,2600,.3);
+    if(hero){focus=hero.x+hero.w*.54;if(man)focus=mix(focus,man.x+man.w*.5,.4*(man.alpha??1));}
+    if(phone)focus=mix(focus,phone.x+phone.w*.5,.5*scenePresence(t,4));
+    focus=mix(focus,2750,.4*scenePresence(t,5));
+    focus=mix(focus,2600,.3*scenePresence(t,8));
     focus=clamp(focus,innerWidth/(2*scale),W-innerWidth/(2*scale));
   }
   offsetX=innerWidth/2-focus*scale;
   offsetY=innerWidth<=700?innerHeight-H*scale-20:(innerHeight-H*scale)/2;
+  el('world').style.transition=reduced?'none':'filter 280ms ease';
   el('world').style.transform=`translate(${offsetX}px,${offsetY}px) scale(${scale})`;
   el('stage').dataset.section=String(scene.section);
   renderPhone(t,phone);
@@ -110,7 +180,8 @@ const overlay=document.createElement('div');overlay.id='phone-messages-overlay';
 overlay.innerHTML='<div class="phone-messages"><span class="phone-label">그 사람</span><span class="message received">개인적인 연락은<br>하지 말아주세요.</span><span class="message sent">지금 뭐 해요?</span><span class="message sent">저는 카페 왔어요.</span><span class="message sent">오늘은 뭐 했어요?</span><span class="message unread">답장 0</span></div>';
 function renderPhone(t,n){
   if(t<4||t>=5||!n){overlay.style.display='none';return;}
-  overlay.style.display='block';overlay.style.left=(n.x+n.w*.236)+'px';overlay.style.top=(n.y+n.h*.25)+'px';overlay.style.width=(n.w*.497)+'px';overlay.style.height=(n.h*.47)+'px';overlay.style.zIndex=String(n.z+1);
+  overlay.style.display='block';
+  overlay.style.opacity=String(smooth(phase(t,4,4.24))*(1-smooth(phase(t,4.8,5))));overlay.style.left=(n.x+n.w*.236)+'px';overlay.style.top=(n.y+n.h*.25)+'px';overlay.style.width=(n.w*.497)+'px';overlay.style.height=(n.h*.47)+'px';overlay.style.zIndex=String(n.z+1);
   const content=overlay.firstElementChild;content.style.width=(n.w*.497)+'px';content.style.height=(n.h*.47)+'px';
   const p=t-4;overlay.querySelector('.received').style.display=fear?'block':'none';
   overlay.querySelectorAll('.sent').forEach((s,i)=>{s.style.opacity=String(phase(p,.04+i*.16,.16+i*.16));});
@@ -139,13 +210,18 @@ function dialogue(t){
   if(!entry){bubble.hidden=true;return;}
   let text=fear?(entry.fear||entry.love):entry.love;
   if(Array.isArray(text))text=text[Math.floor((t-entry.from)*9)%text.length];
-  el('dialogue-speaker').textContent=entry.who;el('dialogue-text').textContent=text;bubble.hidden=false;
+  const speaker=el('dialogue-speaker'),line=el('dialogue-text');
+  if(speaker.textContent!==entry.who)speaker.textContent=entry.who;
+  if(line.textContent!==text)line.textContent=text;
+  bubble.hidden=false;
   const actor=slots.get(entry.actor)?.pose||slots.get('heroine')?.pose;
   const head={x:offsetX+(actor.x+actor.w*.53)*scale,y:offsetY+(actor.y+actor.h*.12)*scale};
   const box=bubble.getBoundingClientRect(),copy=el('story-copy').getBoundingClientRect(),margin=innerWidth<=700?18:28;
   const left=clamp(head.x-box.width*.5,margin,innerWidth-box.width-44);
   const top=Math.min(innerHeight-box.height-32,Math.max(copy.bottom+16,head.y-box.height-26));
   bubble.style.left=left+'px';bubble.style.top=top+'px';bubble.style.setProperty('--tail',clamp(head.x-left,22,box.width-22)+'px');
+  bubble.style.opacity=String(smooth(phase(t,entry.from,entry.from+.07))
+    *(1-smooth(phase(t,entry.to-.07,entry.to))));
   bubble.dataset.scene=String(Math.floor(t));
 }
 function setMode(){
@@ -159,10 +235,22 @@ function render(){
   drawScene(t);weather(t);
   const intro=t<0;el('intro-copy').hidden=!intro;el('intro-copy').style.opacity=String(1-phase(t,-.3,0));
   el('story-copy').hidden=t<0||t>=9;
-  if(t>=0&&t<9){const i=Math.floor(t),p=t-i,row=STORY[i];el('chapter').textContent=fear?row.fearTitle:row.title;el('narrative').textContent=(fear?row.fear:row.love)[p<.5?0:1];el('narrative').dataset.scene=String(i);el('narrative').dataset.beat=p<.5?'first':'second';}
+  if(t>=0&&t<9){
+    const i=Math.floor(t),p=t-i,row=STORY[i];
+    const chapter=el('chapter'),narrative=el('narrative');
+    const title=fear?row.fearTitle:row.title;
+    const line=(fear?row.fear:row.love)[p<.5?0:1];
+    if(chapter.textContent!==title)chapter.textContent=title;
+    if(narrative.textContent!==line)narrative.textContent=line;
+    chapter.style.opacity=String(smooth(clamp(Math.min(p,1-p)/.14)));
+    narrative.style.opacity=String(smooth(clamp(Math.min(p,1-p,Math.abs(p-.5))/.10)));
+    narrative.dataset.scene=String(i);
+    narrative.dataset.beat=p<.5?'first':'second';
+  }
   el('turn-copy').hidden=t<9||fear;
-  el('dialogue-bubble').hidden=true;if(t>=0&&t<9)dialogue(t);
-  document.body.classList.toggle('night-scene',t>=6&&t<7);el('story-copy').style.color=(fear||(t>=6&&t<7))?'#f4f3e8':'#172b32';
+  el('turn-copy').style.opacity=String(smooth(phase(t,9,9.16)));
+  if(t>=0&&t<9)dialogue(t);
+  else el('dialogue-bubble').hidden=true;
   navButtons.forEach((b,i)=>b.setAttribute('aria-current',String(t>=0&&t<9&&Math.floor(t)===i)));
   el('reading-progress').style.width=(clamp((t+.55)/(END+.55))*100)+'%';
   lastY=scrollY;resetting=false;
