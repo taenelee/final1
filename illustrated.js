@@ -13,7 +13,7 @@ const strayPhones=new Set(['3:5','3:61','3:69']);
 const sharedActors=new Set(['heroine','single-man']);
 const sceneSlot=(section,role)=>sharedActors.has(role)?role:section+"-"+role;
 const sky=[167,211,222], night=[0,32,41], reverseCafe=[5,85,80];
-const frameTimes={1:[-INTRO_OFFSET,.2,.6,.95,1.35,1.95,3.1,3.45,3.8],2:[4.04,4.3,4.56,4.72],3:[5.08,5.38,5.66,5.95],4:[6.04,6.25,6.4,6.55,6.7,6.93],5:[7.05,7.28,7.48,7.68,7.94],6:[8.03,8.15,8.27,8.4,8.53,8.67,8.8,8.94]};
+const frameTimes={1:[-INTRO_OFFSET,.2,.6,.95,1.35,1.95,3.1,3.45,3.8],2:[4.04,4.3,4.56,4.72],3:[5.08,5.38,5.66,5.95],4:[6.24,6.36,6.49,6.62,6.76,6.93],5:[7.05,7.28,7.48,7.68,7.94],6:[8.03,8.15,8.27,8.4,8.53,8.67,8.8,8.94]};
 const GIRLS=new Set([98,99,100,101,102,110,115,129,146,147,148,150,151]);
 const MEN=new Set([94,95,104,111,138,139,140]);
 const BACKGROUNDS=new Set([103,107,108,109,116,133,134,135,145]);
@@ -97,7 +97,7 @@ for(const [section,rows] of Object.entries(FIGMA_SCENES)){
   frames[section]=rows.map(frame=>{
     const map={};
     frame.layers.forEach((n,i)=>{
-      if(strayPhones.has(n.node))return;
+      if(strayPhones.has(n.node)||n.art===114)return;
       map[roleOf(n)]={...n,z:i*10,alpha:1};
     });
     return map;
@@ -109,12 +109,20 @@ const roomPhone=roomFrames[0].phone;
 const roomOffset=roomFrames.at(-1).background.x-roomFrames[0].background.x;
 const roomStart=mapPace(4.43,'time','distance');
 const roomEnd=mapPace(4.72,'time','distance');
-const roomLayers=new Map();
 for(const frame of roomFrames){
-  const {background}=frame;
-  if(!roomLayers.has(background.art))roomLayers.set(background.art,{...background,x:0});
-  frame.background=roomLayers.get(background.art);
+  frame.background=roomFrames[0].background;
   frame.phone=roomPhone;
+}
+const parkFrames=frames[4];
+const parkBackdrop=parkFrames[1].background;
+const parkClock=parkFrames[0]['prop-136'];
+const parkHand=parkFrames[1]['prop-137'];
+const parkHeroine=parkFrames[0].heroine;
+for(const [index,frame] of parkFrames.entries()){
+  frame.background=parkBackdrop;
+  frame['prop-136']=parkClock;
+  if(index)frame['prop-137']=parkHand;
+  frame.heroine=parkHeroine;
 }
 const room=document.createElement('div');
 room.className='phone-room';
@@ -315,7 +323,7 @@ function draw(role,n){
   slot.dirty=false;slot.pose=n;slot.fear=fear;
   const background=role.endsWith('-background');
   const kind=background?'background':role;
-  if(!n||(fear&&n.art===114)||(n.alpha??1)<=0){
+  if(!n||(n.alpha??1)<=0){
     slot.node.style.opacity='0';
     return;
   }
@@ -471,16 +479,34 @@ function drawScene(t){
   el('stage').dataset.transition=b?p.toFixed(3):'';
   el('world').style.transform=`translate(${offsetX}px,${offsetY}px) scale(${scale})`;
   el('stage').dataset.section=String(scene.section);
-  renderPhone(t,slots.get('2-phone')?.pose);
-  signalHearts.hidden=reduced||fear||t<4.70||t>=4.98;
+  if(phone){
+    updateWindow(t);
+    renderPhone(t);
+  }else if(!overlay.hidden)overlay.hidden=true;
   el('stage').classList.toggle('is-knocking',!reduced&&t>=8.83);
 }
-const signalHearts=document.createElement('div');
-signalHearts.id='signal-hearts';
-signalHearts.hidden=true;
-signalHearts.innerHTML='<span class="signal-heart">♥</span><span class="signal-heart">♥</span><span class="signal-heart">♥</span>';
-ensurePanel(2).art.append(signalHearts);
 ensurePanel(2).art.prepend(room);
+const windowPatches=['dusk','night'].map(state=>{
+  const image=document.createElement('img');
+  image.alt='';image.src=`assets/window-${state}.webp`;
+  image.className='room-window-light';
+  room.append(image);
+  return image;
+});
+const hearts=document.createElement('div');
+hearts.id='signal-hearts';
+hearts.innerHTML='<span class="signal-heart">♥</span><span class="signal-heart">♥</span><span class="signal-heart">♥</span>';
+ensurePanel(2).art.append(hearts);
+function setOpacity(element,value){
+  const opacity=String(value);
+  if(element.style.opacity!==opacity)element.style.opacity=opacity;
+}
+function updateWindow(t){
+  setOpacity(windowPatches[0],smooth(phase(t,4.04,4.3)));
+  setOpacity(windowPatches[1],smooth(phase(t,4.3,4.56)));
+  const hidden=reduced||fear||t<4.69||t>=4.98;
+  if(hearts.hidden!==hidden)hearts.hidden=hidden;
+}
 const overlay=document.createElement('div');
 overlay.id='phone-messages-overlay';
 overlay.hidden=true;
@@ -496,37 +522,34 @@ overlay.innerHTML='<div class="phone-messages"><span class="phone-label">그 사
 const sentMessages=[...overlay.querySelectorAll('.sent')];
 const phoneNotes=[overlay.querySelector('.received'),overlay.querySelector('.unread')];
 let previousPhoneMode;
-function renderPhone(t,n){
-  const hidden=t<4||t>=5||!n||!slots.get('2-phone').ready.has(n.art);
+function renderPhone(t){
+  const hidden=t<4||t>=5||!slots.get('2-phone').ready.has(roomPhone.art);
   if(overlay.hidden!==hidden)overlay.hidden=hidden;
   if(hidden)return;
   if(previousPhoneMode!==fear){
     for(const note of phoneNotes)note.hidden=!fear;
     previousPhoneMode=fear;
   }
-  const opacity=String(smooth(phase(t,4,4.24))*(1-smooth(phase(t,4.8,5))));
-  if(overlay.style.opacity!==opacity)overlay.style.opacity=opacity;
-  sentMessages.forEach((message,i)=>{
-    const opacity=String(phase(t-4,.04+i*.16,.16+i*.16));
-    if(message.style.opacity!==opacity)message.style.opacity=opacity;
-  });
+  setOpacity(overlay,smooth(phase(t,4,4.24))*(1-smooth(phase(t,4.8,5))));
+  sentMessages.forEach((message,i)=>setOpacity(message,phase(t-4,.04+i*.16,.16+i*.16)));
 }
-const drops=[],snow=[];
+const drops=[];
 for(let i=0;i<34;i++){const d=document.createElement('i');d.className='rain-drop';el('weather').append(d);drops.push(d);}
-for(let i=0;i<28;i++){const d=document.createElement('i');d.className='snowflake';el('weather').append(d);snow.push(d);}
+const snow=document.createElement('div');
+snow.className='snow-layer';
+el('weather').append(snow);
+let rainVisible=true;
 function weather(t){
-  const width=viewWidth,height=viewHeight;
+  const rain=(1-phase(t,.75,.95))*.6;
+  const snowOpacity=phase(t,6.24,6.6)*(1-phase(t,6.95,7.12));
   const travel=reduced?0:(t+INTRO_OFFSET)*unit();
-  const rainOpacity=(1-phase(t,.75,.95))*.6;
-  const snowOpacity=phase(t,6.15,6.6)*(1-phase(t,6.95,7.12));
-  const move=(particles,opacity,xStep,yStep,speed)=>particles.forEach((particle,i)=>{
-    const value=String(opacity);
-    if(particle.style.opacity!==value)particle.style.opacity=value;
-    if(!opacity)return;
-    particle.style.transform=`translate(${i*xStep%width}px,${(i*yStep+travel*speed)%height}px)`;
-  });
-  move(drops,rainOpacity,137,91,.55);
-  move(snow,snowOpacity,173,113,.17);
+  if(rain||rainVisible)for(const [i,drop] of drops.entries()){
+    setOpacity(drop,rain);
+    if(rain)drop.style.transform=`translate(${i*137%viewWidth}px,${(i*91+travel*.55)%viewHeight}px)`;
+  }
+  rainVisible=Boolean(rain);
+  setOpacity(snow,snowOpacity);
+  if(snowOpacity)snow.style.transform=`translate3d(0,${travel*.17%300}px,0)`;
 }
 const speech=[
   {from:1.08,to:1.95,actor:'single-man',love:'우산 두 개 있어요.\n이거 쓰고 가세요.'},
