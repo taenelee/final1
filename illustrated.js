@@ -45,11 +45,32 @@ for(let next=1;next<=9;next++){
 }
 addPace(END);
 const length=pace.at(-1).distance;
+// Interpolate the authored timing points with continuous speed in both directions.
+const paceSlopes=pace.slice(1).map((point,i)=>
+  (point.time-pace[i].time)/(point.distance-pace[i].distance));
+const paceTangents=pace.map((_,i)=>{
+  const before=paceSlopes[i-1],after=paceSlopes[i];
+  if(before===undefined||after===undefined)return before??after;
+  return 2*before*after/(before+after);
+});
+function pacedTime(i,p){
+  const a=pace[i-1],b=pace[i],span=b.distance-a.distance;
+  return mix(a.time,b.time,smooth(p))+
+    span*p*(1-p)*(paceTangents[i-1]*(1-p)-paceTangents[i]*p);
+}
 function mapPace(value,from,to){
-  const next=pace.findIndex(point=>point[from]>=value);
-  if(next<=0)return pace.at(next===0?0:-1)[to];
-  const a=pace[next-1],b=pace[next];
-  return mix(a[to],b[to],phase(value,a[from],b[from]));
+  const i=pace.findIndex(point=>point[from]>=value);
+  if(i<=0)return pace.at(i===0?0:-1)[to];
+  const a=pace[i-1],b=pace[i];
+  if(value===b[from])return b[to];
+  if(from==='distance')return pacedTime(i,phase(value,a.distance,b.distance));
+  let low=0,high=1;
+  for(let step=0;step<20;step++){
+    const mid=(low+high)/2;
+    if(pacedTime(i,mid)<value)low=mid;
+    else high=mid;
+  }
+  return mix(a.distance,b.distance,(low+high)/2);
 }
 const scrollState={distance:0};
 let scrollTrigger;
@@ -283,7 +304,7 @@ function draw(role,n){
   if(strongest)slot.lastReady={...strongest[1],art:readyArt};
   if(!background)layers=new Map(strongest?[strongest]:[]);
 
-  const posed=role==='heroine'&&n.legs&&readyArt===artworkFor(kind,n.legs.art)
+  const posed=role==='heroine'&&n.legs&&Math.abs(n.legs.swing)>.002&&readyArt===artworkFor(kind,n.legs.art)
     &&drawLegs(slot,slot.images.get(readyArt),readyArt,n.legs.swing);
   if(slot.canvas&&!posed)slot.canvas.hidden=true;
 
@@ -349,10 +370,15 @@ function drawScene(t){
   const fromColor=backgroundColor(a.background);
   const toColor=b?backgroundColor(b.background):fromColor;
   const color=rgb=>`rgb(${rgb.map(Math.round).join(',')})`;
-  const layout=`${scale}/${travel}/${offsetY}`;
+  const panelWidth=Math.max(W,width/scale);
+  const sidePadding=(panelWidth-W)/2;
+  const layout=`${panelWidth}/${scale}/${travel}/${offsetY}`;
   const hasEdge=b&&!reduced&&fromColor.some((n,i)=>Math.abs(n-toColor[i])>1);
   for(const [section,{panel,art,edge}] of backdrops){
     if(trackLayout!==layout){
+      panel.style.width=panelWidth+'px';
+      panel.style.left=-sidePadding+'px';
+      art.style.left=sidePadding+'px';
       panel.style.height=(travel+1/scale)+'px';
       panel.style.top=((section-1)*travel-offsetY/scale)+'px';
       art.style.top=(offsetY/scale)+'px';
@@ -488,6 +514,7 @@ function setMode(){
   if(fear)return;fear=true;document.body.classList.add('reverse');document.title='같은 우산, 다른 기억';
   navButtons.forEach((b,i)=>b.setAttribute('aria-label',STORY[i].fearTitle));
 }
+let activeChapter=-1;
 function render(){
   pending=false;
   const rawDistance=clamp(scrollY/unit(),0,length);
@@ -522,8 +549,13 @@ function render(){
   el('turn-copy').style.opacity=String(smooth(phase(t,9,9.16)));
   if(t>=0&&t<9)dialogue(t);
   else el('dialogue-bubble').hidden=true;
-  navButtons.forEach((b,i)=>b.setAttribute('aria-current',String(t>=0&&t<9&&Math.floor(t)===i)));
-  el('reading-progress').style.width=(clamp(distance/length)*100)+'%';
+  const chapterIndex=t>=0&&t<9?Math.floor(t):-1;
+  if(chapterIndex!==activeChapter){
+    navButtons[activeChapter]?.removeAttribute('aria-current');
+    navButtons[chapterIndex]?.setAttribute('aria-current','true');
+    activeChapter=chapterIndex;
+  }
+  el('reading-progress').style.transform=`scaleX(${clamp(distance/length)})`;
   lastY=scrollY;resetting=false;
 }
 function requestRender(){if(!pending){pending=true;requestAnimationFrame(render);}}
@@ -551,7 +583,7 @@ if(!reduced&&globalThis.gsap&&globalThis.ScrollTrigger){
   scrollTrigger=gsap.to(scrollState,{
     distance:length,
     ease:'none',
-    onUpdate:requestRender,
+    onUpdate:render,
     scrollTrigger:{
       trigger:el('scroll-space'),
       start:0,
@@ -560,4 +592,4 @@ if(!reduced&&globalThis.gsap&&globalThis.ScrollTrigger){
     }
   }).scrollTrigger;
 }
-addEventListener('scroll',requestRender,{passive:true});addEventListener('resize',resize);reset();
+addEventListener('scroll',()=>{if(!scrollTrigger)requestRender();},{passive:true});addEventListener('resize',resize);reset();
