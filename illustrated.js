@@ -16,7 +16,7 @@ const windowDusk=4.56,windowNight=4.70;
 const strayPhones=new Set(['3:5','3:61','3:69']);
 const sharedActors=new Set(['heroine','single-man']);
 const sceneSlot=(section,role)=>sharedActors.has(role)?role:section+"-"+role;
-const sky=[167,211,222], night=[0,32,41];
+const sky=[167,211,222];
 const frameTimes={1:[-INTRO_OFFSET,.2,.6,.95,1.35,1.95,3.1,3.45,3.8],2:[4.04,4.3,4.56,4.72],3:[5.08,5.38,5.66,5.95],4:[6.24,6.35,6.46,6.55,6.63,6.72],5:[7.05,7.24,7.42,7.57,7.73],6:[8.03,8.15,8.27,8.4,8.53,8.67,8.8,8.94]};
 const GIRLS=new Set([98,99,100,101,102,110,115,129,146,147,148,150,151]);
 const MEN=new Set([94,95,104,111,138,139,140]);
@@ -189,6 +189,7 @@ for(const [section,maps] of Object.entries(frames)){
   }
 }
 const fullCrop=[[1,0,0],[0,1,0]];
+const paintedCrops=new WeakMap();
 const variants=n=>n.variants||[{art:n.art,crop:n.crop,weight:1}];
 function lerpPose(a,b,p,wideFade=false){
   if(a===b)return a;
@@ -366,11 +367,15 @@ function draw(role,n){
     if(!layers.has(art))continue;
     paintedWeight+=layer.weight;
     const img=slot.images.get(art),c=layer.crop||fullCrop,sx=c[0][0],sy=c[1][1];
-    img.style.width=(100/sx)+'%';
-    img.style.height=(100/sy)+'%';
-    img.style.left=(-c[0][2]/sx*100)+'%';
-    img.style.top=(-c[1][2]/sy*100)+'%';
-    img.style.opacity=String(posed?0:background?layer.weight/paintedWeight:1);
+    const cropKey=`${sx}/${sy}/${c[0][2]}/${c[1][2]}`;
+    if(paintedCrops.get(img)!==cropKey){
+      img.style.width=(100/sx)+'%';
+      img.style.height=(100/sy)+'%';
+      img.style.left=(-c[0][2]/sx*100)+'%';
+      img.style.top=(-c[1][2]/sy*100)+'%';
+      paintedCrops.set(img,cropKey);
+    }
+    setOpacity(img,posed?0:background?layer.weight/paintedWeight:1);
     // Constant stacking order keeps opaque crossfades reversible.
     if(background)img.style.zIndex=String(art);
   }
@@ -509,10 +514,7 @@ function drawScene(t){
   const darkness=nightTransition?(scene.to===4?p:1-p):Number(scene.from===4);
   setOpacity(el('night-light'),darkness);
   const ink=darkness>=.51?'#f4f3e8':'#172b32';
-  const pageColor=darkness>.5?night:sky;
   el('stage').style.setProperty('--page-color',`rgb(${sky.join(',')})`);
-  el('visual').style.setProperty('--fade-color',`rgb(${pageColor.join(',')})`);
-  el('visual').style.setProperty('--top-fade',String(b&&!reduced&&!nightTransition?smooth(phase(p,0,.18))*(1-smooth(phase(p,.83,1))):0));
   el('copy-pane').style.color=ink;
   el('restart').style.color=ink;
   el('scene-nav').style.color=ink;
@@ -652,7 +654,6 @@ function drawReverse(t){
   offsetX=layout.left;
   offsetY=layout.top;
   reverseActors=layout.actors;
-  el('visual').style.setProperty('--top-fade','0');
   const stage=el('stage');
   stage.style.setProperty('--page-color','var(--reverse-paper)');
   stage.dataset.section=String(layout.section);
@@ -688,7 +689,7 @@ function render(){
   el('replay').style.opacity=String(smooth(phase(endFade,.24,.94)));
   el('replay').disabled=endFade<.4;
   document.body.classList.toggle('story-ended',endFade>0);
-  const intro=!fear&&t<0;el('intro-copy').hidden=!intro;el('intro-copy').style.opacity=String(1-phase(t,-.3,0));
+  el('intro-copy').hidden=fear||t>=0;
   el('story-copy').hidden=t<0||t>=9;
   if(t>=0&&t<9){
     const i=Math.floor(t),p=t-i,row=STORY[i];
@@ -702,16 +703,15 @@ function render(){
       narrative.textContent=line;
       copyHeight=null;
     }
-    const textFade=smooth(phase(Math.min(p,1-p),.025,.14))
-      *(!fear&&i>=4?smooth(phase(p,.13,.30)):1)
-      *(!fear&&i>=3&&i<8?1-smooth(phase(p,.80,.91)):1);
-    const beatFade=lines.length===1?1:smooth(phase(Math.min(within,1-within),.045,.18));
-    narrative.style.opacity=String(textFade*beatFade);
+    if(fear){
+      const textFade=smooth(phase(Math.min(p,1-p),.025,.14));
+      const beatFade=lines.length===1?1:smooth(phase(Math.min(within,1-within),.045,.18));
+      narrative.style.setProperty('--rewind-caption-opacity',String(textFade*beatFade));
+    }
     narrative.dataset.scene=String(i);
     narrative.dataset.beat=String(beat+1);
   }
   el('turn-copy').hidden=t<9||fear;
-  el('turn-copy').style.opacity=String(smooth(phase(t,9,9.16)));
   if(t>=0&&t<9)dialogue(t);
   else el('dialogue-bubble').hidden=true;
   const chapterIndex=t>=0&&t<9?Math.floor(t):-1;
