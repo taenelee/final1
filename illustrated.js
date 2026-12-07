@@ -9,11 +9,14 @@ const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const W=3840,H=2160,END=9.4;
 const SCENE_EDGE=.24;
 const INTRO_OFFSET=.6;
+const meetings=[{start:6.72,end:6.76},{start:7.73,end:7.76}];
+const roomArrival=4+SCENE_EDGE;
+const firstWindowChange=roomArrival+.10;
 const strayPhones=new Set(['3:5','3:61','3:69']);
 const sharedActors=new Set(['heroine','single-man']);
 const sceneSlot=(section,role)=>sharedActors.has(role)?role:section+"-"+role;
 const sky=[167,211,222], night=[0,32,41], reverseCafe=[5,85,80];
-const frameTimes={1:[-INTRO_OFFSET,.2,.6,.95,1.35,1.95,3.1,3.45,3.8],2:[4.04,4.3,4.56,4.72],3:[5.08,5.38,5.66,5.95],4:[6.24,6.36,6.49,6.62,6.76,6.93],5:[7.05,7.28,7.48,7.68,7.94],6:[8.03,8.15,8.27,8.4,8.53,8.67,8.8,8.94]};
+const frameTimes={1:[-INTRO_OFFSET,.2,.6,.95,1.35,1.95,3.1,3.45,3.8],2:[4.04,4.3,4.56,4.72],3:[5.08,5.38,5.66,5.95],4:[6.24,6.35,6.46,6.55,6.63,6.72],5:[7.05,7.24,7.42,7.57,7.73],6:[8.03,8.15,8.27,8.4,8.53,8.67,8.8,8.94]};
 const GIRLS=new Set([98,99,100,101,102,110,115,129,146,147,148,150,151]);
 const MEN=new Set([94,95,104,111,138,139,140]);
 const BACKGROUNDS=new Set([103,107,108,109,116,133,134,135,145]);
@@ -39,9 +42,14 @@ for(let next=1;next<=9;next++){
   if(next===5){
     addPace(4.72,2);
     addPace(next-SCENE_EDGE,14);
+  }else if(next===7||next===8){
+    const {start,end}=meetings[next-7];
+    addPace(start,2.2);
+    addPace(end,.50/(end-start));
   }else addPace(next-SCENE_EDGE,3.1);
   if(next>=4&&next<=8){
     addPace(next+SCENE_EDGE,1.5);
+    if(next===4)addPace(firstWindowChange,3);
   }
 }
 addPace(END);
@@ -97,7 +105,7 @@ for(const [section,rows] of Object.entries(FIGMA_SCENES)){
   frames[section]=rows.map(frame=>{
     const map={};
     frame.layers.forEach((n,i)=>{
-      if(strayPhones.has(n.node)||n.art===114)return;
+      if(strayPhones.has(n.node)||[114,137].includes(n.art))return;
       map[roleOf(n)]={...n,z:i*10,alpha:1};
     });
     return map;
@@ -116,12 +124,10 @@ for(const frame of roomFrames){
 const parkFrames=frames[4];
 const parkBackdrop=parkFrames[1].background;
 const parkClock=parkFrames[0]['prop-136'];
-const parkHand=parkFrames[1]['prop-137'];
 const parkHeroine=parkFrames[0].heroine;
-for(const [index,frame] of parkFrames.entries()){
+for(const frame of parkFrames){
   frame.background=parkBackdrop;
   frame['prop-136']=parkClock;
-  if(index)frame['prop-137']=parkHand;
   frame.heroine=parkHeroine;
 }
 const room=document.createElement('div');
@@ -382,16 +388,56 @@ function scenePresence(t,section){
   return smooth(phase(t,section-SCENE_EDGE,section+SCENE_EDGE))
     *(1-smooth(phase(t,section+1-SCENE_EDGE,section+1+SCENE_EDGE)));
 }
+// Each hand uses the same pivot, at the center of the drawn clock face.
+const clockHands=document.createElement('div');
+clockHands.className='park-clock-hands';
+clockHands.style.left=(parkClock.x+parkClock.w*.5)+'px';
+clockHands.style.top=(parkClock.y+parkClock.h*.5)+'px';
+clockHands.innerHTML='<i class="clock-hour"></i><i class="clock-minute"></i><i class="clock-hub"></i>';
+ensurePanel(4).art.append(clockHands);
+const hourHand=clockHands.querySelector('.clock-hour');
+const minuteHand=clockHands.querySelector('.clock-minute');
+const clockStart=mapPace(6.24,'time','distance');
+const clockFinish=mapPace(meetings[0].start,'time','distance');
+const meetingBeats=meetings.map(({start,end})=>[
+  mapPace(start,'time','distance'),mapPace(end,'time','distance')
+]);
+const meetingHeart=document.createElement('span');
+meetingHeart.className='meeting-heart';
+meetingHeart.textContent='♥';
+meetingHeart.hidden=true;
+el('world').append(meetingHeart);
+
+function pairProgress(distance){
+  if(fear)return 0;
+  const beat=meetingBeats.find(([start,end])=>distance>start&&distance<end);
+  return beat?phase(distance,...beat):0;
+}
+function updateMeeting(progress,hero,man){
+  const hidden=!progress||!hero||!man;
+  meetingHeart.hidden=hidden;
+  if(hidden)return;
+  const x=(hero.x+hero.w*.52+man.x+man.w*.52)*.5;
+  const y=Math.max(hero.y+hero.h*.37,man.y+man.h*.36);
+  const pop=reduced?1:smooth(phase(progress,0,.22));
+  meetingHeart.style.transform=`translate3d(${x}px,${y-90}px,0) translate(-50%,-50%) scale(${.75+.25*pop})`;
+  setOpacity(meetingHeart,smooth(phase(progress,0,.13))*(1-smooth(phase(progress,.85,1))));
+}
+
 function drawScene(t){
   const scene=sceneAt(t),{a,b,p}=scene,used=new Set();
   const paint=(role,pose)=>{draw(role,pose);used.add(role);};
+  const distance=mapPace(t,'time','distance');
+  const progress=pairProgress(distance);
+  const lift=reduced?0:38*Math.sin(Math.PI*progress)**2;
   for(const role of sharedActors){
-    paint(role,b?lerpPose(a[role],b[role],p):a[role]);
+    const pose=b?lerpPose(a[role],b[role],p):a[role];
+    paint(role,lift&&pose?{...pose,y:pose.y-lift}:pose);
   }
   const hero=slots.get('heroine')?.pose;
   const man=slots.get('single-man')?.pose;
   const phone=scene.from===2?a.phone:scene.to===2?b.phone:null;
-  const roomX=phone?roomOffset*cameraEase(phase(mapPace(t,'time','distance'),roomStart,roomEnd)):0;
+  const roomX=phone?roomOffset*cameraEase(phase(distance,roomStart,roomEnd)):0;
   if(phone&&roomX!==lastRoomX){
     positionRoom(roomX);
     lastRoomX=roomX;
@@ -410,6 +456,18 @@ function drawScene(t){
     focus=mix(focus,2600,.3*scenePresence(t,8));
     focus=clamp(focus,width/(2*scale),W-width/(2*scale));
   }
+  const parkWeight=scenePresence(t,6);
+  if(parkWeight){
+    // Fit the clock on the left and the incoming actor on the right together.
+    const parkScale=Math.min(width/W,artHeight/H)*.95;
+    scale=mix(scale,parkScale,parkWeight);
+    focus=mix(focus,W/2,parkWeight);
+    focus=clamp(focus,Math.min(W/2,width/(2*scale)),Math.max(W/2,W-width/(2*scale)));
+    const minutes=800*phase(distance,clockStart,clockFinish);
+    minuteHand.style.rotate=`${minutes}deg`;
+    hourHand.style.rotate=`${146+minutes/12}deg`;
+  }
+  updateMeeting(progress,hero,man);
   offsetX=width/2-focus*scale;
   offsetY=width<=700?artHeight-H*scale:(artHeight-H*scale)/2;
   const travel=height/scale;
@@ -502,8 +560,8 @@ function setOpacity(element,value){
   if(element.style.opacity!==opacity)element.style.opacity=opacity;
 }
 function updateWindow(t){
-  setOpacity(windowPatches[0],smooth(phase(t,4.04,4.3)));
-  setOpacity(windowPatches[1],smooth(phase(t,4.3,4.56)));
+  setOpacity(windowPatches[0],smooth(phase(t,firstWindowChange,4.45)));
+  setOpacity(windowPatches[1],smooth(phase(t,4.45,4.58)));
   const hidden=reduced||fear||t<4.69||t>=4.98;
   if(hearts.hidden!==hidden)hearts.hidden=hidden;
 }

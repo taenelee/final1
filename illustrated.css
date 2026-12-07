@@ -90,3 +90,11 @@ h1 br{display:none}
 
 .room-window-light{position:absolute;left:2420px;top:520px;width:840px;height:640px;z-index:1;opacity:0;pointer-events:none}
 .snow-layer{position:absolute;inset:-300px 0 0;opacity:0;pointer-events:none;background-size:460px 300px;background-image:radial-gradient(circle at 37px 32px,#f4f3e8 2px,transparent 3px),radial-gradient(circle at 151px 188px,#f4f3e8 2px,transparent 3px),radial-gradient(circle at 260px 79px,#f4f3e8 1.5px,transparent 2.5px),radial-gradient(circle at 401px 250px,#f4f3e8 2px,transparent 3px)}
+
+.park-clock-hands{position:absolute;z-index:45;width:0;height:0;pointer-events:none}
+.park-clock-hands i{position:absolute;display:block;background:#141311}
+.clock-hour,.clock-minute{bottom:0;border-radius:999px;transform-origin:50% 100%}
+.clock-hour{left:-7px;height:158px;width:14px}
+.clock-minute{left:-6.5px;height:206px;width:13px}
+.clock-hub{top:0;left:0;width:36px;height:36px;border-radius:50%;transform:translate(-50%,-50%)}
+.meeting-heart{position:absolute;top:0;left:0;z-index:64;color:#ec664f;font:140px/1 system-ui,sans-serif;pointer-events:none;text-shadow:0 3px #fffdf3}
