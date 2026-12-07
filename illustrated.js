@@ -103,6 +103,24 @@ for(const [section,rows] of Object.entries(FIGMA_SCENES)){
     return map;
   });
 }
+// The phone, chat and room artwork share one horizontal pan.
+const roomFrames=frames[2];
+const roomPhone=roomFrames[0].phone;
+const roomOffset=roomFrames.at(-1).background.x-roomFrames[0].background.x;
+const roomStart=mapPace(4.43,'time','distance');
+const roomEnd=mapPace(4.72,'time','distance');
+const roomLayers=new Map();
+for(const frame of roomFrames){
+  const {background}=frame;
+  if(!roomLayers.has(background.art))roomLayers.set(background.art,{...background,x:0});
+  frame.background=roomLayers.get(background.art);
+  frame.phone=roomPhone;
+}
+const room=document.createElement('div');
+room.className='phone-room';
+const positionRoom=globalThis.gsap?.quickSetter(room,'x','px')
+  ||(x=>{room.style.transform=`translate3d(${x}px,0,0)`;});
+let lastRoomX;
 function ensurePanel(section){
   if(backdrops.has(section))return backdrops.get(section);
   const panel=document.createElement('div'),art=document.createElement('div');
@@ -119,6 +137,7 @@ function ensureSlot(role){
   const crop=document.createElement('div');crop.className='art-crop';
   node.append(crop);
   if(sharedActors.has(role))el('world').append(node);
+  else if(role==='2-background'||role==='2-phone')room.append(node);
   else ensurePanel(Number(role.split('-')[0])).art.append(node);
   const state={node,crop,images:new Map(),ready:new Set(),rigs:new Map(),pose:null};slots.set(role,state);
   return state;
@@ -147,6 +166,7 @@ sprite(ensureSlot('1-background'),116);
 const fullCrop=[[1,0,0],[0,1,0]];
 const variants=n=>n.variants||[{art:n.art,crop:n.crop,weight:1}];
 function lerpPose(a,b,p,wideFade=false){
+  if(a===b)return a;
   if(!a)return b&&{...b,alpha:(b.alpha??1)*p};
   if(!b)return {...a,alpha:(a.alpha??1)*(1-p)};
   const from=variants(a),to=variants(b);
@@ -363,6 +383,11 @@ function drawScene(t){
   const hero=slots.get('heroine')?.pose;
   const man=slots.get('single-man')?.pose;
   const phone=scene.from===2?a.phone:scene.to===2?b.phone:null;
+  const roomX=phone?roomOffset*cameraEase(phase(mapPace(t,'time','distance'),roomStart,roomEnd)):0;
+  if(phone&&roomX!==lastRoomX){
+    positionRoom(roomX);
+    lastRoomX=roomX;
+  }
   const width=viewWidth,height=viewHeight;
   const artHeight=height-artRise;
   scale=Math.min(width/W,artHeight/H);
@@ -370,7 +395,7 @@ function drawScene(t){
   if(width<=700){
     scale=Math.max(scale,artHeight*.70/H);
     if(hero){focus=hero.x+hero.w*.54;if(man)focus=mix(focus,man.x+man.w*.5,.4*(man.alpha??1));}
-    if(phone)focus=mix(focus,phone.x+phone.w*.5,.5*scenePresence(t,4));
+    if(phone)focus=mix(focus,phone.x+roomX+phone.w*.5,.5*scenePresence(t,4));
     const signalFocus=smooth(phase(t,4.54,4.72))*(1-smooth(phase(t,4.76,5.12)));
     focus=mix(focus,3060,signalFocus);
     focus=mix(focus,2750,.4*scenePresence(t,5));
@@ -455,16 +480,36 @@ signalHearts.id='signal-hearts';
 signalHearts.hidden=true;
 signalHearts.innerHTML='<span class="signal-heart">♥</span><span class="signal-heart">♥</span><span class="signal-heart">♥</span>';
 ensurePanel(2).art.append(signalHearts);
-const overlay=document.createElement('div');overlay.id='phone-messages-overlay';ensurePanel(2).art.append(overlay);
+ensurePanel(2).art.prepend(room);
+const overlay=document.createElement('div');
+overlay.id='phone-messages-overlay';
+overlay.hidden=true;
+Object.assign(overlay.style,{
+  left:(roomPhone.x+roomPhone.w*.236)+'px',
+  top:(roomPhone.y+roomPhone.h*.25)+'px',
+  width:(roomPhone.w*.497)+'px',
+  height:(roomPhone.h*.57)+'px',
+  zIndex:String(roomPhone.z+1)
+});
+room.append(overlay);
 overlay.innerHTML='<div class="phone-messages"><span class="phone-label">그 사람</span><span class="message received">개인적인 연락은<br>하지 말아주세요.</span><span class="message sent">지금 뭐 해요?</span><span class="message sent">저는 카페 왔어요.</span><span class="message sent">오늘은 뭐 했어요?</span><span class="message unread">답장 0</span></div>';
+const sentMessages=[...overlay.querySelectorAll('.sent')];
+const phoneNotes=[overlay.querySelector('.received'),overlay.querySelector('.unread')];
+let previousPhoneMode;
 function renderPhone(t,n){
-  if(t<4||t>=5||!n||!slots.get('2-phone').ready.has(n.art)){overlay.style.display='none';return;}
-  overlay.style.display='block';
-  overlay.style.opacity=String(smooth(phase(t,4,4.24))*(1-smooth(phase(t,4.8,5))));overlay.style.left=(n.x+n.w*.236)+'px';overlay.style.top=(n.y+n.h*.25)+'px';overlay.style.width=(n.w*.497)+'px';overlay.style.height=(n.h*.57)+'px';overlay.style.zIndex=String(n.z+1);
-  const content=overlay.firstElementChild;content.style.width=(n.w*.497)+'px';content.style.height=(n.h*.57)+'px';
-  const p=t-4;overlay.querySelector('.received').style.display=fear?'block':'none';
-  overlay.querySelectorAll('.sent').forEach((s,i)=>{s.style.opacity=String(phase(p,.04+i*.16,.16+i*.16));});
-  overlay.querySelector('.unread').style.display=fear?'block':'none';
+  const hidden=t<4||t>=5||!n||!slots.get('2-phone').ready.has(n.art);
+  if(overlay.hidden!==hidden)overlay.hidden=hidden;
+  if(hidden)return;
+  if(previousPhoneMode!==fear){
+    for(const note of phoneNotes)note.hidden=!fear;
+    previousPhoneMode=fear;
+  }
+  const opacity=String(smooth(phase(t,4,4.24))*(1-smooth(phase(t,4.8,5))));
+  if(overlay.style.opacity!==opacity)overlay.style.opacity=opacity;
+  sentMessages.forEach((message,i)=>{
+    const opacity=String(phase(t-4,.04+i*.16,.16+i*.16));
+    if(message.style.opacity!==opacity)message.style.opacity=opacity;
+  });
 }
 const drops=[],snow=[];
 for(let i=0;i<34;i++){const d=document.createElement('i');d.className='rain-drop';el('weather').append(d);drops.push(d);}
