@@ -284,7 +284,8 @@ function drawScene(t){
   const pageColor=fear?rawColor.map(n=>mix(gray,n,.65)*.65):rawColor;
   const brightness=luminance(pageColor);
   const ink=brightness<142?'#f4f3e8':'#172b32';
-  el('stage').style.backgroundColor=color(pageColor);
+  el('stage').style.setProperty('--page-color',color(pageColor));
+  el('visual').style.setProperty('--top-fade',String(b&&!reduced?smooth(phase(p,0,.18))*(1-smooth(phase(p,.83,1))):0));
   el('copy-pane').style.color=ink;
   el('restart').style.color=ink;
   el('scene-nav').style.color=ink;
