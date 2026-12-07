@@ -102,9 +102,11 @@ h1 br{display:none}
 #reverse-viewport{position:absolute;inset:0;display:none;pointer-events:none}
 .reverse #reverse-viewport{display:block}
 .reverse #world-viewport,.reverse #weather{display:none}
-.reverse-panel{position:absolute;width:3840px;height:2160px;overflow:hidden;transform-origin:0 0}
-.reverse-panel>div{position:absolute;top:0;left:0;overflow:hidden;transform-origin:0 0}
-.reverse-panel img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.reverse-panel,.reverse-actors{position:absolute;width:3840px;height:2160px;transform-origin:0 0}
+.reverse-panel{overflow:hidden}
+.reverse-actors{z-index:1}
+.reverse-panel>div,.reverse-actors>div{position:absolute;top:0;left:0;overflow:hidden;transform-origin:0 0}
+.reverse-panel img,.reverse-actors img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 
 .reverse-chat{position:absolute;z-index:4;top:0;left:0;color:#29171d;font-size:67px;padding:0 6px;line-height:1.1;pointer-events:none}
 .reverse-chat span{display:block;border-bottom:2px solid #29171d55;padding-bottom:14px;font-size:53px}

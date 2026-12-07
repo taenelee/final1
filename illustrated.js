@@ -32,7 +32,7 @@ const setTrackY=globalThis.gsap?.quickSetter(sceneTrack,'y','px')
   ||(y=>{sceneTrack.style.transform=`translate3d(0,${y}px,0)`;});
 const cameraEase=globalThis.gsap?.parseEase('sine.inOut')||smooth;
 let viewWidth=0,viewHeight=0,viewTop=0,artRise=0,copyTop=0,trackLayout=null;
-let fear=false,armed=false,lastY=0,pending=false,resetting=false,scale=1,offsetX=0,offsetY=0,lastDistance=0;
+let fear=false,reverseAnchor=null,pending=false,resetting=false,scale=1,offsetX=0,offsetY=0,lastDistance=0;
 const unit=()=>innerHeight*1.95;
 const pace=[{distance:0,time:-INTRO_OFFSET}];
 function addPace(time,rate=1){
@@ -647,8 +647,8 @@ function drawReverse(t){
   el('visual').style.setProperty('--top-fade','0');
   const stage=el('stage');
   stage.style.setProperty('--page-color','#245450');
-  stage.dataset.section=String(t<4?1:Math.min(6,Math.floor(t)-2));
-  stage.dataset.transition='';
+  stage.dataset.section=String(layout.section);
+  stage.dataset.transition=layout.transition?.toFixed(3)||'';
   for(const name of ['copy-pane','restart','scene-nav'])el(name).style.color='#f4f3e8';
 }
 function setMode(){
@@ -663,7 +663,11 @@ function render(){
   const t=mapPace(distance,'distance','time');
   const rawTime=mapPace(rawDistance,'distance','time');
   lastDistance=distance;
-  if(!resetting){if(rawTime>=9.12&&!fear)armed=true;if(armed&&scrollY<lastY-2&&!fear)setMode();if(fear&&scrollY<3){el('ending').hidden=false;}}
+  if(!resetting){
+    if(!fear&&rawTime>=9.12)reverseAnchor=Math.max(reverseAnchor??0,scrollY);
+    if(!fear&&reverseAnchor!==null&&scrollY<reverseAnchor-2)setMode();
+    if(fear&&scrollY<3)el('ending').hidden=false;
+  }
   el('stage').dataset.timeline=t.toFixed(3);el('stage').dataset.perspective=fear?'fear':'love';
   if(fear)drawReverse(t);
   else{
@@ -701,11 +705,11 @@ function render(){
     activeChapter=chapterIndex;
   }
   el('reading-progress').style.transform=`scaleX(${clamp(distance/length)})`;
-  lastY=scrollY;resetting=false;
+  resetting=false;
 }
 function requestRender(){if(!pending){pending=true;requestAnimationFrame(render);}}
 function jump(i,p=.4){el('ending').hidden=true;scrollTo({top:mapPace(i+p,'time','distance')*unit(),behavior:reduced?'instant':'smooth'});}
-function reset(){resetting=true;fear=false;armed=false;lastY=0;document.body.classList.remove('reverse');el('ending').hidden=true;document.title='우산을 돌려주는 날';navButtons.forEach((b,i)=>b.setAttribute('aria-label',STORY[i].title));seek(0);render();}
+function reset(){resetting=true;fear=false;reverseAnchor=null;document.body.classList.remove('reverse');el('ending').hidden=true;document.title='우산을 돌려주는 날';navButtons.forEach((b,i)=>b.setAttribute('aria-label',STORY[i].title));seek(0);render();}
 const navButtons=STORY.map((row,i)=>{const b=document.createElement('button');b.type='button';b.setAttribute('aria-label',row.title);b.innerHTML='<span aria-hidden="true"></span>';b.onclick=()=>jump(i);el('scene-nav').append(b);return b;});
 el('start').onclick=()=>jump(0);el('restart').onclick=reset;el('replay').onclick=()=>{reset();el('start').focus({preventScroll:true});};el('turn-btn').onclick=()=>{setMode();jump(8,.65);};
 function measureView(){
