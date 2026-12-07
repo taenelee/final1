@@ -12,14 +12,24 @@ const INTRO_OFFSET=.6;
 const strayPhones=new Set(['3:5','3:61','3:69']);
 const sharedActors=new Set(['heroine','single-man']);
 const sceneSlot=(section,role)=>sharedActors.has(role)?role:section+"-"+role;
-const sky=[176,210,220], night=[0,31,40], reverseCafe=[36,84,80];
+const sky=[167,211,222], night=[0,32,41], reverseCafe=[5,85,80];
 const frameTimes={1:[-INTRO_OFFSET,.2,.6,.95,1.35,1.95,3.1,3.45,3.8],2:[4.04,4.3,4.65,4.98],3:[5.08,5.38,5.66,5.95],4:[6.04,6.25,6.4,6.55,6.7,6.93],5:[7.05,7.28,7.48,7.68,7.94],6:[8.03,8.15,8.27,8.4,8.53,8.67,8.8,8.94]};
 const GIRLS=new Set([98,99,100,101,102,110,115,129,146,147,148,150,151]);
 const MEN=new Set([94,95,104,111,138,139,140]);
 const BACKGROUNDS=new Set([103,107,108,109,116,133,134,135,145]);
 const slots=new Map(),backdrops=new Map(),frames={};
+const sceneEdge=document.createElement('div');
+sceneEdge.className='scene-edge';
+sceneEdge.hidden=true;
+el('world').append(sceneEdge);
 let fear=false,armed=false,lastY=0,pending=false,resetting=false,scale=1,offsetX=0,offsetY=0,lastTime=-INTRO_OFFSET;
 const unit=()=>innerHeight*1.75;
+const scrollState={time:-INTRO_OFFSET};
+let scrollTrigger;
+const syncScrollMotion=()=>{
+  scrollTrigger?.update();
+  scrollTrigger?.getTween()?.progress(1);
+};
 function roleOf(n){
   if(GIRLS.has(n.art))return 'heroine';
   if(MEN.has(n.art))return 'single-man';
@@ -213,7 +223,16 @@ function drawScene(t){
   }
   const fromColor=backgroundColor(a.background);
   const toColor=b?backgroundColor(b.background):fromColor;
-  const brightness=fromColor.reduce((sum,n,i)=>sum+mix(n,toColor[i],p)*[.213,.715,.072][i],0)*(fear?.65:1);
+  sceneEdge.hidden=!b||reduced||fromColor.every((value,i)=>Math.abs(value-toColor[i])<1);
+  if(!sceneEdge.hidden){
+    const seamHeight=72/scale;
+    sceneEdge.style.width=(innerWidth/scale)+'px';
+    sceneEdge.style.height=seamHeight+'px';
+    sceneEdge.style.transform=`translate(${-offsetX/scale}px,${travel-distance-offsetY/scale-seamHeight/2}px)`;
+    sceneEdge.style.background=`linear-gradient(rgb(${fromColor.map(Math.round).join(',')}),rgb(${toColor.map(Math.round).join(',')}))`;
+  }
+  const copyProgress=reduced?p:smooth(phase(p,.79,.98));
+  const brightness=fromColor.reduce((sum,n,i)=>sum+mix(n,toColor[i],copyProgress)*[.213,.715,.072][i],0)*(fear?.65:1);
   const ink=brightness<142?'#f4f3e8':'#172b32';
   el('story-copy').style.color=ink;
   el('scene-nav').style.color=ink;
@@ -278,9 +297,10 @@ function setMode(){
 }
 function render(){
   pending=false;
-  const t=clamp(scrollY/unit()-INTRO_OFFSET,-INTRO_OFFSET,END);
+  const rawTime=clamp(scrollY/unit()-INTRO_OFFSET,-INTRO_OFFSET,END);
+  const t=scrollTrigger?scrollState.time:rawTime;
   lastTime=t;
-  if(!resetting){if(t>=9.12&&!fear)armed=true;if(armed&&scrollY<lastY-2&&!fear)setMode();if(fear&&scrollY<3){el('ending').hidden=false;}}
+  if(!resetting){if(rawTime>=9.12&&!fear)armed=true;if(armed&&scrollY<lastY-2&&!fear)setMode();if(fear&&scrollY<3){el('ending').hidden=false;}}
   el('stage').dataset.timeline=t.toFixed(3);el('stage').dataset.perspective=fear?'fear':'love';
   drawScene(t);weather(t);
   const intro=t<0;el('intro-copy').hidden=!intro;el('intro-copy').style.opacity=String(1-phase(t,-.3,0));
@@ -292,8 +312,9 @@ function render(){
     const line=(fear?row.fear:row.love)[p<.5?0:1];
     if(chapter.textContent!==title)chapter.textContent=title;
     if(narrative.textContent!==line)narrative.textContent=line;
-    const edge=el('stage').dataset.transition?SCENE_EDGE*.82:.14;
-    const textFade=smooth(clamp(Math.min(p,1-p)/edge));
+    const textFade=smooth(clamp(Math.min(p,1-p)/.14))
+      *(i>=4?smooth(phase(p,.13,.30)):1)
+      *(i>=3&&i<8?1-smooth(phase(p,.67,.84)):1);
     chapter.style.opacity=String(textFade);
     narrative.style.opacity=String(textFade*smooth(clamp(Math.abs(p-.5)/.10)));
     narrative.dataset.scene=String(i);
@@ -309,8 +330,24 @@ function render(){
 }
 function requestRender(){if(!pending){pending=true;requestAnimationFrame(render);}}
 function jump(i,p=.4){el('ending').hidden=true;scrollTo({top:(i+p+INTRO_OFFSET)*unit(),behavior:reduced?'instant':'smooth'});}
-function reset(){resetting=true;fear=false;armed=false;lastY=0;document.body.classList.remove('reverse');el('perspective').textContent='그녀의 이야기';el('ending').hidden=true;document.title='우산을 돌려주는 날';navButtons.forEach((b,i)=>b.setAttribute('aria-label',STORY[i].title));scrollTo({top:0,behavior:'instant'});render();}
+function reset(){resetting=true;fear=false;armed=false;lastY=0;document.body.classList.remove('reverse');el('perspective').textContent='그녀의 이야기';el('ending').hidden=true;document.title='우산을 돌려주는 날';navButtons.forEach((b,i)=>b.setAttribute('aria-label',STORY[i].title));scrollTo({top:0,behavior:'instant'});syncScrollMotion();render();}
 const navButtons=STORY.map((row,i)=>{const b=document.createElement('button');b.type='button';b.setAttribute('aria-label',row.title);b.innerHTML='<span aria-hidden="true"></span>';b.onclick=()=>jump(i);el('scene-nav').append(b);return b;});
 el('start').onclick=()=>jump(0);el('restart').onclick=reset;el('replay').onclick=()=>{reset();el('start').focus({preventScroll:true});};el('turn-btn').onclick=()=>{setMode();jump(8,.65);};
-function resize(){el('scroll-space').style.height=((END+INTRO_OFFSET)*unit()+innerHeight)+'px';scrollTo({top:(lastTime+INTRO_OFFSET)*unit(),behavior:'instant'});requestRender();}
-history.scrollRestoration='manual';addEventListener('scroll',requestRender,{passive:true});addEventListener('resize',resize);el('scroll-space').style.height=((END+INTRO_OFFSET)*unit()+innerHeight)+'px';reset();
+function resize(){el('scroll-space').style.height=((END+INTRO_OFFSET)*unit()+innerHeight)+'px';scrollTo({top:(lastTime+INTRO_OFFSET)*unit(),behavior:'instant'});scrollTrigger?.refresh();syncScrollMotion();requestRender();}
+history.scrollRestoration='manual';
+el('scroll-space').style.height=((END+INTRO_OFFSET)*unit()+innerHeight)+'px';
+if(!reduced&&globalThis.gsap&&globalThis.ScrollTrigger){
+  gsap.registerPlugin(ScrollTrigger);
+  scrollTrigger=gsap.to(scrollState,{
+    time:END,
+    ease:'none',
+    onUpdate:requestRender,
+    scrollTrigger:{
+      trigger:el('scroll-space'),
+      start:0,
+      end:()=> (END+INTRO_OFFSET)*unit(),
+      scrub:.14
+    }
+  }).scrollTrigger;
+}
+addEventListener('scroll',requestRender,{passive:true});addEventListener('resize',resize);reset();

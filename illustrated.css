@@ -18,3 +18,5 @@
 /* Preserve the combined coverage when two transparent sprite poses overlap. */
 .art-slot:not(.backdrop) .art-crop{isolation:isolate}
 .art-slot:not(.backdrop) img{mix-blend-mode:plus-lighter}
+
+.scene-edge{position:absolute;top:0;left:0;z-index:-10;pointer-events:none}
