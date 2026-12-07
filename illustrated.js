@@ -11,15 +11,17 @@ const SCENE_EDGE=.24;
 const INTRO_OFFSET=.6;
 const meetings=[{start:6.72,end:6.76},{start:7.73,end:7.76}];
 const roomArrival=4+SCENE_EDGE;
-const firstWindowChange=roomArrival+.10;
+const firstWindowChange=roomArrival+.15;
+const windowDusk=4.56,windowNight=4.70;
 const strayPhones=new Set(['3:5','3:61','3:69']);
 const sharedActors=new Set(['heroine','single-man']);
 const sceneSlot=(section,role)=>sharedActors.has(role)?role:section+"-"+role;
-const sky=[167,211,222], night=[0,32,41], reverseCafe=[5,85,80];
+const sky=[167,211,222], night=[0,32,41];
 const frameTimes={1:[-INTRO_OFFSET,.2,.6,.95,1.35,1.95,3.1,3.45,3.8],2:[4.04,4.3,4.56,4.72],3:[5.08,5.38,5.66,5.95],4:[6.24,6.35,6.46,6.55,6.63,6.72],5:[7.05,7.24,7.42,7.57,7.73],6:[8.03,8.15,8.27,8.4,8.53,8.67,8.8,8.94]};
 const GIRLS=new Set([98,99,100,101,102,110,115,129,146,147,148,150,151]);
 const MEN=new Set([94,95,104,111,138,139,140]);
 const BACKGROUNDS=new Set([103,107,108,109,116,133,134,135,145]);
+const clearBackdrops=new Set([133,134,135,145]);
 const walkingArt=new Set([99,102,115,129,148]);
 const slots=new Map(),backdrops=new Map(),frames={};
 const sceneTrack=document.createElement('div');
@@ -115,7 +117,7 @@ for(const [section,rows] of Object.entries(FIGMA_SCENES)){
 const roomFrames=frames[2];
 const roomPhone=roomFrames[0].phone;
 const roomOffset=roomFrames.at(-1).background.x-roomFrames[0].background.x;
-const roomStart=mapPace(4.43,'time','distance');
+const roomStart=mapPace(4.50,'time','distance');
 const roomEnd=mapPace(4.72,'time','distance');
 for(const frame of roomFrames){
   frame.background=roomFrames[0].background;
@@ -132,16 +134,13 @@ for(const frame of parkFrames){
 }
 const room=document.createElement('div');
 room.className='phone-room';
-const positionRoom=globalThis.gsap?.quickSetter(room,'x','px')
-  ||(x=>{room.style.transform=`translate3d(${x}px,0,0)`;});
 let lastRoomX;
 function ensurePanel(section){
   if(backdrops.has(section))return backdrops.get(section);
   const panel=document.createElement('div'),art=document.createElement('div');
-  const edge=document.createElement('div');
-  panel.className='scene-panel';art.className='scene-panel-art';edge.className='scene-edge';
-  edge.hidden=true;panel.append(art,edge);sceneTrack.append(panel);
-  const state={panel,art,edge};
+  panel.className='scene-panel';art.className='scene-panel-art';
+  panel.append(art);sceneTrack.append(panel);
+  const state={panel,art};
   backdrops.set(section,state);
   return state;
 }
@@ -160,7 +159,7 @@ function sprite(slot,art){
   if(slot.images.has(art))return slot.images.get(art);
   const img=document.createElement('img');
   img.alt='';img.draggable=false;img.decoding='async';img.style.opacity='0';
-  img.dataset.artwork=String(art);img.src='assets/art-'+art+(BACKGROUNDS.has(art)?'.webp':'.png');
+  img.dataset.artwork=String(art);img.src='assets/art-'+art+(clearBackdrops.has(art)?'-clear.webp':BACKGROUNDS.has(art)?'.webp':'.png');
   slot.crop.append(img);slot.images.set(art,img);
   img.decode().then(()=>{
     if(slot.node.id==='heroine'&&walkingArt.has(art))buildWalkingRig(slot,img,art);
@@ -175,8 +174,6 @@ for(const [section,maps] of Object.entries(frames)){
     sprite(ensureSlot(sceneSlot(section,role)),n.art);
   }
 }
-sprite(ensureSlot('heroine'),115);
-sprite(ensureSlot('1-background'),116);
 const fullCrop=[[1,0,0],[0,1,0]];
 const variants=n=>n.variants||[{art:n.art,crop:n.crop,weight:1}];
 function lerpPose(a,b,p,wideFade=false){
@@ -273,11 +270,6 @@ function sceneAt(t){
   const section=t<4?1:Math.min(6,Math.floor(t)-2);
   return {a:sample(section,t),b:null,p:0,from:section,to:null,section};
 }
-function artworkFor(role,art){
-  if(fear&&role==='background'&&art===103)return 116;
-  if(fear&&role==='heroine'&&[100,101,102].includes(art))return 115;
-  return art;
-}
 // Cut the artwork once after decoding. GSAP then moves just the two leg layers.
 function buildWalkingRig(slot,img,art){
   const rig=document.createElement('div');
@@ -328,7 +320,6 @@ function draw(role,n){
   if(!slot.dirty&&slot.pose===n&&slot.fear===fear)return;
   slot.dirty=false;slot.pose=n;slot.fear=fear;
   const background=role.endsWith('-background');
-  const kind=background?'background':role;
   if(!n||(n.alpha??1)<=0){
     slot.node.style.opacity='0';
     return;
@@ -336,7 +327,7 @@ function draw(role,n){
   let layers=new Map();
   for(const layer of variants(n)){
     if(layer.weight<=0)continue;
-    const art=artworkFor(kind,layer.art);
+    const art=layer.art;
     sprite(slot,art);
     const previous=layers.get(art);
     if(slot.ready.has(art)){
@@ -353,7 +344,7 @@ function draw(role,n){
   if(strongest)slot.lastReady={...strongest[1],art:readyArt};
   if(!background)layers=new Map(strongest?[strongest]:[]);
 
-  const walking=role==='heroine'&&n.legs&&readyArt===artworkFor(kind,n.legs.art);
+  const walking=role==='heroine'&&n.legs&&readyArt===n.legs.art;
   const posed=showWalkingRig(slot,walking?readyArt:null,walking?n.legs.swing:0);
 
   let paintedWeight=0;
@@ -373,13 +364,12 @@ function draw(role,n){
   slot.node.style.width=n.w+'px';slot.node.style.height=n.h+'px';
   slot.node.style.transform=`translate(${n.x}px,${n.y}px) rotate(${-n.r}deg)`;
   slot.node.style.opacity=String(clamp(n.alpha??1));slot.node.style.zIndex=String(role==='heroine'?61:role==='single-man'?60:(background?0:(n.z??0)));
-  slot.node.dataset.artwork=String(readyArt??artworkFor(kind,n.art));slot.node.dataset.sourceNode=n.node||'';
+  slot.node.dataset.artwork=String(readyArt??n.art);slot.node.dataset.sourceNode=n.node||'';
 }
 function backgroundColor(n){
   const rgb=[0,0,0];
   for(const {art,weight} of variants(n)){
-    const image=artworkFor('background',art);
-    const color=image===135?night:image===116?reverseCafe:sky;
+    const color=art===135?night:sky;
     color.forEach((value,i)=>rgb[i]+=value*weight);
   }
   return rgb;
@@ -439,7 +429,7 @@ function drawScene(t){
   const phone=scene.from===2?a.phone:scene.to===2?b.phone:null;
   const roomX=phone?roomOffset*cameraEase(phase(distance,roomStart,roomEnd)):0;
   if(phone&&roomX!==lastRoomX){
-    positionRoom(roomX);
+    room.style.transform=`translate3d(${roomX}px,0,0)`;
     lastRoomX=roomX;
   }
   const width=viewWidth,height=viewHeight;
@@ -478,8 +468,8 @@ function drawScene(t){
   const panelWidth=Math.max(W,width/scale);
   const sidePadding=(panelWidth-W)/2;
   const layout=`${panelWidth}/${scale}/${travel}/${offsetY}`;
-  const hasEdge=b&&!reduced&&fromColor.some((n,i)=>Math.abs(n-toColor[i])>1);
-  for(const [section,{panel,art,edge}] of backdrops){
+  const nightTransition=Boolean(b&&(scene.from===4||scene.to===4));
+  for(const [section,{panel,art}] of backdrops){
     if(trackLayout!==layout){
       panel.style.width=panelWidth+'px';
       panel.style.left=-sidePadding+'px';
@@ -488,49 +478,41 @@ function drawScene(t){
       panel.style.top=((section-1)*travel-offsetY/scale)+'px';
       art.style.top=(offsetY/scale)+'px';
     }
-    // Reduced motion uses the same panels with a stationary dissolve.
-    if(reduced){
-      panel.hidden=section!==scene.from&&section!==scene.to;
-      panel.style.transform=`translateY(${-(section-1)*travel}px)`;
-      panel.style.opacity=String(section===scene.to?p:1);
-    }
-    edge.hidden=!(hasEdge&&scene.to===section);
+    // Keep both paintings in view during the lighting change, with a shorter vertical move.
+    const entering=section===scene.to;
+    const visible=section===scene.from||entering;
+    panel.hidden=!visible;
+    if(!visible)continue;
+    const shift=reduced?-(section-1)*travel:
+      nightTransition?(entering?-1:1)*travel*.68*(entering?1-p:p):0;
+    const opacity=nightTransition?(entering?smooth(phase(p,.12,.69)):1-smooth(phase(p,.31,.88))):
+      reduced&&entering?p:1;
+    panel.style.transform=shift?`translateY(${shift}px)`:'';
+    setOpacity(panel,opacity);
   }
   trackLayout=layout;
-  function paintSet(section,poses,rgb){
-    const {panel}=backdrops.get(section);
-    panel.style.backgroundColor=color(rgb);
+  function paintSet(section,poses){
     paint(sceneSlot(section,'background'),poses.background);
     for(const [role,pose] of Object.entries(poses)){
       if(sharedActors.has(role)||role==='background'||!pose)continue;
       paint(sceneSlot(section,role),pose);
     }
   }
-  paintSet(scene.from,a,fromColor);
-  if(b){
-    paintSet(scene.to,b,toColor);
-    const {edge}=backdrops.get(scene.to);
-    if(hasEdge){
-      edge.style.height=(64/scale)+'px';
-      edge.style.opacity=String(1-smooth(phase(p,.88,1)));
-      edge.style.background=`linear-gradient(${color(fromColor)},transparent)`;
-    }
-  }
+  paintSet(scene.from,a);
+  if(b)paintSet(scene.to,b);
   setTrackY(reduced?0:-camera);
   for(const [role,slot] of slots)if(!used.has(role)&&slot.pose){
     slot.node.style.opacity='0';
     slot.pose=null;
     showWalkingRig(slot,null,0);
   }
-  const copyProgress=reduced?p:smooth(phase(p,.92,1));
+  const copyProgress=nightTransition?smooth(phase(t,scene.from+2.76,scene.from+3.24)):p;
   const luminance=rgb=>rgb[0]*.213+rgb[1]*.715+rgb[2]*.072;
   const rawColor=fromColor.map((n,i)=>mix(n,toColor[i],copyProgress));
-  const gray=luminance(rawColor);
-  const pageColor=fear?rawColor.map(n=>mix(gray,n,.65)*.65):rawColor;
-  const brightness=luminance(pageColor);
+  const brightness=luminance(rawColor);
   const ink=brightness<142?'#f4f3e8':'#172b32';
-  el('stage').style.setProperty('--page-color',color(pageColor));
-  el('visual').style.setProperty('--top-fade',String(b&&!reduced?smooth(phase(p,0,.18))*(1-smooth(phase(p,.83,1))):0));
+  el('stage').style.setProperty('--page-color',color(rawColor));
+  el('visual').style.setProperty('--top-fade',String(b&&!reduced&&!nightTransition?smooth(phase(p,0,.18))*(1-smooth(phase(p,.83,1))):0));
   el('copy-pane').style.color=ink;
   el('restart').style.color=ink;
   el('scene-nav').style.color=ink;
@@ -560,8 +542,8 @@ function setOpacity(element,value){
   if(element.style.opacity!==opacity)element.style.opacity=opacity;
 }
 function updateWindow(t){
-  setOpacity(windowPatches[0],smooth(phase(t,firstWindowChange,4.45)));
-  setOpacity(windowPatches[1],smooth(phase(t,4.45,4.58)));
+  setOpacity(windowPatches[0],smooth(phase(t,firstWindowChange,windowDusk)));
+  setOpacity(windowPatches[1],smooth(phase(t,windowDusk,windowNight)));
   const hidden=reduced||fear||t<4.69||t>=4.98;
   if(hearts.hidden!==hidden)hearts.hidden=hidden;
 }
@@ -619,7 +601,7 @@ const speech=[
   {from:7.65,to:7.94,actor:'heroine',love:'여기서 또 만나네요!',fear:'이 길로 가시는구나.'},
   {from:8.7,to:8.98,actor:'heroine',love:'우산 돌려주러 왔어요.',fear:'안에 계시죠?'}
 ];
-let bubbleMetrics=null,copyHeight=null;
+let bubbleMetrics=null,copyHeight=null,reverseActors;
 function dialogue(t){
   const bubble=el('dialogue-bubble'),entry=speech.find(s=>t>=s.from&&t<s.to);
   if(!entry){bubble.hidden=true;return;}
@@ -635,7 +617,7 @@ function dialogue(t){
   bubble.hidden=false;
   bubbleMetrics??=bubble.getBoundingClientRect();
   const {width,height}=bubbleMetrics;
-  const actor=slots.get(entry.actor)?.pose||slots.get('heroine')?.pose;
+  const actor=fear?reverseActors?.[entry.actor]:(slots.get(entry.actor)?.pose||slots.get('heroine')?.pose);
   if(!actor){bubble.hidden=true;return;}
   const headX=offsetX+(actor.x+actor.w*.52)*scale;
   const headY=viewTop+offsetY+(actor.y+actor.h*.13)*scale;
@@ -649,6 +631,25 @@ function dialogue(t){
   const within=Array.isArray(words)?progress*words.length-beat:progress;
   bubble.style.opacity=String(smooth(phase(within,0,.17))*(1-smooth(phase(within,.83,1))));
   bubble.dataset.scene=String(Math.floor(t));
+}
+let reversePrepared=false;
+function prepareReverse(){
+  if(reversePrepared)return;
+  reversePrepared=true;
+  reverseVisual.prepare().then(requestRender);
+}
+function drawReverse(t){
+  const layout=reverseVisual.draw(t,viewWidth,viewHeight);
+  scale=layout.zoom;
+  offsetX=layout.left;
+  offsetY=layout.top;
+  reverseActors=layout.actors;
+  el('visual').style.setProperty('--top-fade','0');
+  const stage=el('stage');
+  stage.style.setProperty('--page-color','#245450');
+  stage.dataset.section=String(t<4?1:Math.min(6,Math.floor(t)-2));
+  stage.dataset.transition='';
+  for(const name of ['copy-pane','restart','scene-nav'])el(name).style.color='#f4f3e8';
 }
 function setMode(){
   if(fear)return;fear=true;document.body.classList.add('reverse');document.title='같은 우산, 다른 기억';
@@ -664,7 +665,11 @@ function render(){
   lastDistance=distance;
   if(!resetting){if(rawTime>=9.12&&!fear)armed=true;if(armed&&scrollY<lastY-2&&!fear)setMode();if(fear&&scrollY<3){el('ending').hidden=false;}}
   el('stage').dataset.timeline=t.toFixed(3);el('stage').dataset.perspective=fear?'fear':'love';
-  drawScene(t);weather(t);
+  if(fear)drawReverse(t);
+  else{
+    drawScene(t);weather(t);
+    if(t>=7.85)prepareReverse();
+  }
   const intro=t<0;el('intro-copy').hidden=!intro;el('intro-copy').style.opacity=String(1-phase(t,-.3,0));
   el('story-copy').hidden=t<0||t>=9;
   if(t>=0&&t<9){
