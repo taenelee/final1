@@ -545,7 +545,6 @@ function drawScene(t){
   el('stage').style.setProperty('--page-color',`rgb(${sky.join(',')})`);
   el('copy-pane').style.color=ink;
   el('restart').style.color=ink;
-  el('music-toggle').style.color=ink;
   el('scene-nav').style.color=ink;
   el('stage').dataset.transition=b?p.toFixed(3):'';
   el('world').style.transform=`translate(${offsetX}px,${offsetY}px) scale(${scale})`;
@@ -703,11 +702,10 @@ function drawReverse(t){
   stage.style.setProperty('--page-color','var(--reverse-paper)');
   stage.dataset.section=String(layout.section);
   stage.dataset.transition=layout.transition?.toFixed(3)||'';
-  for(const name of ['copy-pane','restart','music-toggle','scene-nav'])el(name).style.color='#f4f3e8';
+  for(const name of ['copy-pane','restart','scene-nav'])el(name).style.color='#f4f3e8';
 }
 function setMode(){
-  if(fear)return;
-  siteMusic.changePerspective(true);fear=true;document.body.classList.add('reverse');document.title='우산을 돌려주는 날';
+  if(fear)return;fear=true;document.body.classList.add('reverse');document.title='우산을 돌려주는 날';
   navButtons.forEach((b,i)=>b.setAttribute('aria-label',STORY[i].fearTitle));
 }
 let activeChapter=-1;
@@ -766,9 +764,9 @@ function render(){
 }
 function requestRender(){if(!pending){pending=true;requestAnimationFrame(render);}}
 function jump(i,p=.4){el('ending').hidden=true;scrollTo({top:mapPace(i+p,'time','distance')*unit(),behavior:reduced?'instant':'smooth'});}
-function reset(){siteMusic.changePerspective(false);resetting=true;fear=false;reverseAnchor=null;document.body.classList.remove('reverse');el('ending').hidden=true;document.title='우산을 돌려주는 날';navButtons.forEach((b,i)=>b.setAttribute('aria-label',STORY[i].title));seek(0);render();}
+function reset(){resetting=true;fear=false;reverseAnchor=null;document.body.classList.remove('reverse');el('ending').hidden=true;document.title='우산을 돌려주는 날';navButtons.forEach((b,i)=>b.setAttribute('aria-label',STORY[i].title));seek(0);render();}
 const navButtons=STORY.map((row,i)=>{const b=document.createElement('button');b.type='button';b.setAttribute('aria-label',row.title);b.innerHTML='<span aria-hidden="true"></span>';b.onclick=()=>jump(i);el('scene-nav').append(b);return b;});
-el('start').onclick=()=>{siteMusic.startReading();jump(0);};el('restart').onclick=reset;el('replay').onclick=()=>{reset();el('start').focus({preventScroll:true});};el('turn-btn').onclick=()=>{setMode();jump(8,.93);};
+el('start').onclick=()=>jump(0);el('restart').onclick=reset;el('replay').onclick=()=>{reset();el('start').focus({preventScroll:true});};el('turn-btn').onclick=()=>{setMode();jump(8,.93);};
 function measureView(){
   const viewport=el('visual');
   viewWidth=viewport.clientWidth;
