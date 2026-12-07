@@ -18,23 +18,25 @@ const GIRLS=new Set([98,99,100,101,102,110,115,129,146,147,148,150,151]);
 const MEN=new Set([94,95,104,111,138,139,140]);
 const BACKGROUNDS=new Set([103,107,108,109,116,133,134,135,145]);
 const slots=new Map(),backdrops=new Map(),frames={};
-const sceneEdge=document.createElement('div');
-sceneEdge.className='scene-edge';
-sceneEdge.hidden=true;
-el('world').append(sceneEdge);
+const sceneTrack=document.createElement('div');
+sceneTrack.id='scene-track';
+el('world').prepend(sceneTrack);
+globalThis.gsap?.set(sceneTrack,{force3D:true});
+const setTrackY=globalThis.gsap?.quickSetter(sceneTrack,'y','px')
+  ||(y=>{sceneTrack.style.transform=`translate3d(0,${y}px,0)`;});
+const cameraEase=globalThis.gsap?.parseEase('sine.inOut')||smooth;
+let viewWidth=0,viewHeight=0,viewTop=0,copyTop=0,trackLayout=null;
 let fear=false,armed=false,lastY=0,pending=false,resetting=false,scale=1,offsetX=0,offsetY=0,lastDistance=0;
 const unit=()=>innerHeight*1.95;
 const pace=[{distance:0,time:-INTRO_OFFSET}];
-function addPace(time,rate=1,pause=0){
+function addPace(time,rate=1){
   const previous=pace.at(-1);
-  pace.push({time,distance:previous.distance+(time-previous.time)*rate+pause});
+  pace.push({time,distance:previous.distance+(time-previous.time)*rate});
 }
 for(let next=1;next<=9;next++){
-  const hold=next-.275;
-  addPace(hold);
-  addPace(hold,1,.32);
+  addPace(next-.39);
+  addPace(next-SCENE_EDGE,3.1);
   if(next>=4&&next<=8){
-    addPace(next-SCENE_EDGE);
     addPace(next+SCENE_EDGE,1.5);
   }
 }
@@ -76,17 +78,23 @@ for(const [section,rows] of Object.entries(FIGMA_SCENES)){
     return map;
   });
 }
+function ensurePanel(section){
+  if(backdrops.has(section))return backdrops.get(section);
+  const panel=document.createElement('div'),art=document.createElement('div');
+  const edge=document.createElement('div');
+  panel.className='scene-panel';art.className='scene-panel-art';edge.className='scene-edge';
+  edge.hidden=true;panel.append(art,edge);sceneTrack.append(panel);
+  const state={panel,art,edge};
+  backdrops.set(section,state);
+  return state;
+}
 function ensureSlot(role){
   if(slots.has(role))return slots.get(role);
   const node=document.createElement('div');node.className='art-slot'+(role.endsWith('-background')?' backdrop':'');node.id=role;
   const crop=document.createElement('div');crop.className='art-crop';
   node.append(crop);
-  if(node.classList.contains('backdrop')){
-    const panel=document.createElement('div'),art=document.createElement('div');
-    panel.className='scene-panel';art.className='scene-panel-art';
-    panel.hidden=true;art.append(node);panel.append(art);el('world').prepend(panel);
-    backdrops.set(Number(role.split('-')[0]),{panel,art});
-  }else el('world').append(node);
+  if(sharedActors.has(role))el('world').append(node);
+  else ensurePanel(Number(role.split('-')[0])).art.append(node);
   const state={node,crop,images:new Map(),pose:null};slots.set(role,state);return state;
 }
 function sprite(slot,art){
@@ -109,7 +117,7 @@ function lerpPose(a,b,p,wideFade=false){
   if(!a)return b&&{...b,alpha:(b.alpha??1)*p};
   if(!b)return {...a,alpha:(a.alpha??1)*(1-p)};
   const from=variants(a),to=variants(b);
-  const fade=wideFade?p:smooth(phase(p,.23,.77));
+  const fade=wideFade?p:smooth(phase(p,.38,.62));
   const n={...((p<.5)?a:b),alpha:mix(a.alpha??1,b.alpha??1,p)};
   for(const k of ['x','y','w','h','r'])n[k]=mix(a[k],b[k],p);
   if(from.length===1&&to.length===1&&from[0].art===to[0].art){
@@ -142,7 +150,7 @@ function sample(section,t){
 function sceneAt(t){
   for(let boundary=4;boundary<=8;boundary++){
     if(Math.abs(t-boundary)>=SCENE_EDGE)continue;
-    const p=smooth(phase(t,boundary-SCENE_EDGE,boundary+SCENE_EDGE));
+    const p=cameraEase(phase(t,boundary-SCENE_EDGE,boundary+SCENE_EDGE));
     return {a:sample(boundary-3,t),b:sample(boundary-2,t),p,from:boundary-3,to:boundary-2,section:boundary-(p<.5?3:2)};
   }
   const section=t<4?1:Math.min(6,Math.floor(t)-2);
@@ -154,7 +162,9 @@ function artworkFor(role,art){
   return art;
 }
 function draw(role,n){
-  const slot=ensureSlot(role);slot.pose=n;
+  const slot=ensureSlot(role);
+  if(slot.pose===n&&slot.fear===fear)return;
+  slot.pose=n;slot.fear=fear;
   const kind=role.endsWith('-background')?'background':role;
   if(!n||(fear&&n.art===114)||(n.alpha??1)<=0){
     slot.node.style.opacity='0';
@@ -183,7 +193,7 @@ function draw(role,n){
   for(const [id,img] of slot.images)if(!visible.has(id)&&img.style.opacity!=='0')img.style.opacity='0';
   slot.node.style.width=n.w+'px';slot.node.style.height=n.h+'px';
   slot.node.style.transform=`translate(${n.x}px,${n.y}px) rotate(${-n.r}deg)`;
-  slot.node.style.opacity=String(clamp(n.alpha??1));slot.node.style.zIndex=String(role==='heroine'?61:role==='single-man'?60:(n.z??0));
+  slot.node.style.opacity=String(clamp(n.alpha??1));slot.node.style.zIndex=String(role==='heroine'?61:role==='single-man'?60:(kind==='background'?0:(n.z??0)));
   slot.node.dataset.artwork=String(artworkFor(kind,n.art));slot.node.dataset.sourceNode=n.node||'';
 }
 function backgroundColor(n){
@@ -208,7 +218,7 @@ function drawScene(t){
   const hero=slots.get('heroine')?.pose;
   const man=slots.get('single-man')?.pose;
   const phone=scene.from===2?a.phone:scene.to===2?b.phone:null;
-  const viewport=el('visual'),width=viewport.clientWidth,height=viewport.clientHeight;
+  const width=viewWidth,height=viewHeight;
   scale=Math.min(width/W,height/H);
   let focus=W/2;
   if(width<=700){
@@ -222,57 +232,68 @@ function drawScene(t){
   offsetX=width/2-focus*scale;
   offsetY=width<=700?height-H*scale:(height-H*scale)/2;
   const travel=height/scale;
-  const distance=Math.round(p*height)/scale;
-  for(const [section,{panel}] of backdrops){
-    panel.hidden=section!==scene.from&&section!==scene.to;
+  const camera=(scene.from-1+p)*travel;
+  const fromColor=backgroundColor(a.background);
+  const toColor=b?backgroundColor(b.background):fromColor;
+  const color=rgb=>`rgb(${rgb.map(Math.round).join(',')})`;
+  const layout=`${scale}/${travel}/${offsetY}`;
+  const hasEdge=b&&!reduced&&fromColor.some((n,i)=>Math.abs(n-toColor[i])>1);
+  for(const [section,{panel,art,edge}] of backdrops){
+    if(trackLayout!==layout){
+      panel.style.height=(travel+1/scale)+'px';
+      panel.style.top=((section-1)*travel-offsetY/scale)+'px';
+      art.style.top=(offsetY/scale)+'px';
+    }
+    // Reduced motion uses the same panels with a stationary dissolve.
+    if(reduced){
+      panel.hidden=section!==scene.from&&section!==scene.to;
+      panel.style.transform=`translateY(${-(section-1)*travel}px)`;
+      panel.style.opacity=String(section===scene.to?p:1);
+    }
+    edge.hidden=!(hasEdge&&scene.to===section);
   }
-  function moveEnvironment(section,poses,shift,propFade,panelFade){
-    const {panel,art}=backdrops.get(section);
-    const color=backgroundColor(poses.background);
-    panel.style.backgroundColor=`rgb(${color.map(Math.round).join(',')})`;
-    panel.style.width=(width/scale)+'px';
-    panel.style.height=travel+'px';
-    panel.style.opacity=String(panelFade);
-    panel.style.zIndex=String(section-20);
-    panel.style.transform=`translate(${-offsetX/scale}px,${-offsetY/scale+shift}px)`;
-    art.style.transform=`translate(${offsetX/scale}px,${offsetY/scale}px)`;
+  trackLayout=layout;
+  function paintSet(section,poses,rgb,alpha){
+    const {panel}=backdrops.get(section);
+    panel.style.backgroundColor=color(rgb);
     paint(sceneSlot(section,'background'),poses.background);
     for(const [role,pose] of Object.entries(poses)){
       if(sharedActors.has(role)||role==='background'||!pose)continue;
-      paint(sceneSlot(section,role),{
-        ...pose,
-        y:pose.y+shift,
-        alpha:(pose.alpha??1)*propFade
-      });
+      paint(sceneSlot(section,role),alpha===1?pose:{...pose,alpha:(pose.alpha??1)*alpha});
     }
   }
-  // The opaque panels share an edge. Only the loose props fade as the camera moves.
-  moveEnvironment(scene.from,a,reduced?0:-distance,1-p,1);
-  if(b)moveEnvironment(scene.to,b,reduced?0:travel-distance,p,reduced?p:1);
+  paintSet(scene.from,a,fromColor,1-p);
+  if(b){
+    paintSet(scene.to,b,toColor,p);
+    const {edge}=backdrops.get(scene.to);
+    if(hasEdge){
+      edge.style.height=(64/scale)+'px';
+      edge.style.opacity=String(1-smooth(phase(p,.88,1)));
+      edge.style.background=`linear-gradient(${color(fromColor)},transparent)`;
+    }
+  }
+  setTrackY(reduced?0:-camera);
   for(const [role,slot] of slots)if(!used.has(role)&&slot.pose){
     slot.node.style.opacity='0';
     slot.pose=null;
   }
-  const fromColor=backgroundColor(a.background);
-  const toColor=b?backgroundColor(b.background):fromColor;
-  sceneEdge.hidden=!b||reduced||fromColor.every((value,i)=>Math.abs(value-toColor[i])<1);
-  if(!sceneEdge.hidden){
-    const seamHeight=72*smooth(phase(Math.min(p,1-p),0,.1))/scale;
-    sceneEdge.style.width=(width/scale)+'px';
-    sceneEdge.style.height=seamHeight+'px';
-    sceneEdge.style.transform=`translate(${-offsetX/scale}px,${travel-distance-offsetY/scale-seamHeight/2}px)`;
-    sceneEdge.style.background=`linear-gradient(rgb(${fromColor.map(Math.round).join(',')}),rgb(${toColor.map(Math.round).join(',')}))`;
-  }
-  const copyProgress=reduced?p:smooth(phase(p,.79,.98));
-  const brightness=fromColor.reduce((sum,n,i)=>sum+mix(n,toColor[i],copyProgress)*[.213,.715,.072][i],0)*(fear?.65:1);
+  const copyProgress=reduced?p:smooth(phase(p,.92,1));
+  const luminance=rgb=>rgb[0]*.213+rgb[1]*.715+rgb[2]*.072;
+  const rawColor=fromColor.map((n,i)=>mix(n,toColor[i],copyProgress));
+  const gray=luminance(rawColor);
+  const pageColor=fear?rawColor.map(n=>mix(gray,n,.65)*.65):rawColor;
+  const brightness=luminance(pageColor);
   const ink=brightness<142?'#f4f3e8':'#172b32';
+  el('stage').style.backgroundColor=color(pageColor);
+  el('copy-pane').style.color=ink;
+  el('restart').style.color=ink;
   el('scene-nav').style.color=ink;
   el('stage').dataset.transition=b?p.toFixed(3):'';
   el('world').style.transform=`translate(${offsetX}px,${offsetY}px) scale(${scale})`;
   el('stage').dataset.section=String(scene.section);
   renderPhone(t,slots.get('2-phone')?.pose);
 }
-const overlay=document.createElement('div');overlay.id='phone-messages-overlay';el('world').append(overlay);
+const overlay=document.createElement('div');overlay.id='phone-messages-overlay';ensurePanel(2).art.append(overlay);
 overlay.innerHTML='<div class="phone-messages"><span class="phone-label">그 사람</span><span class="message received">개인적인 연락은<br>하지 말아주세요.</span><span class="message sent">지금 뭐 해요?</span><span class="message sent">저는 카페 왔어요.</span><span class="message sent">오늘은 뭐 했어요?</span><span class="message unread">답장 0</span></div>';
 function renderPhone(t,n){
   if(t<4||t>=5||!n){overlay.style.display='none';return;}
@@ -287,7 +308,7 @@ const drops=[],snow=[];
 for(let i=0;i<34;i++){const d=document.createElement('i');d.className='rain-drop';el('weather').append(d);drops.push(d);}
 for(let i=0;i<28;i++){const d=document.createElement('i');d.className='snowflake';el('weather').append(d);snow.push(d);}
 function weather(t){
-  const {clientWidth:width,clientHeight:height}=el('visual');
+  const width=viewWidth,height=viewHeight;
   const travel=reduced?0:(t+INTRO_OFFSET)*unit();
   const rainOpacity=(1-phase(t,.75,.95))*.6;
   const snowOpacity=phase(t,6.15,6.6)*(1-phase(t,6.95,7.12));
@@ -301,16 +322,17 @@ function weather(t){
   move(snow,snowOpacity,173,113,.17);
 }
 const speech=[
-  {from:1.08,to:1.95,who:'남자',love:'우산 두 개 있어요.\n이거 쓰고 가세요.'},
-  {from:2.02,to:2.46,who:'여자',love:'그럼 언제 돌려드리면 돼요?'},
-  {from:2.46,to:2.98,who:'남자',love:'이 카페 거의 매일 와요.\n편할 때 두고 가세요.'},
-  {from:3.02,to:3.8,who:'여자',love:'고마워서 그런데,\n전화번호라도 알려주세요.',fear:['전화번호라도…','번호만 알려주시면…','한 번만요.']},
-  {from:4.18,to:4.92,who:'남자',fear:'개인적으로 연락하지\n않으셨으면 좋겠어요.',reverseOnly:true},
-  {from:5.55,to:5.92,who:'여자',love:'생일 축하해요.'},
-  {from:6.65,to:6.94,who:'여자',love:'같이 첫눈 보고 싶었어요.',fear:'기다리고 있었어요.'},
-  {from:7.65,to:7.94,who:'여자',love:'여기서 또 만나네요!',fear:'이 길로 가시는구나.'},
-  {from:8.7,to:8.98,who:'여자',love:'우산 돌려주러 왔어요.',fear:'안에 계시죠?'}
+  {from:1.08,to:1.95,who:'남자',actor:'single-man',love:'우산 두 개 있어요.\n이거 쓰고 가세요.'},
+  {from:2.02,to:2.46,who:'여자',actor:'heroine',love:'그럼 언제 돌려드리면 돼요?'},
+  {from:2.46,to:2.98,who:'남자',actor:'single-man',love:'이 카페 거의 매일 와요.\n편할 때 두고 가세요.'},
+  {from:3.02,to:3.8,who:'여자',actor:'heroine',love:'고마워서 그런데,\n전화번호라도 알려주세요.',fear:['전화번호라도…','번호만 알려주시면…','한 번만요.']},
+  {from:4.18,to:4.92,who:'남자',actor:'2-phone',fear:'개인적으로 연락하지\n않으셨으면 좋겠어요.',reverseOnly:true},
+  {from:5.55,to:5.92,who:'여자',actor:'heroine',love:'생일 축하해요.'},
+  {from:6.65,to:6.94,who:'여자',actor:'heroine',love:'같이 첫눈 보고 싶었어요.',fear:'기다리고 있었어요.'},
+  {from:7.65,to:7.94,who:'여자',actor:'heroine',love:'여기서 또 만나네요!',fear:'이 길로 가시는구나.'},
+  {from:8.7,to:8.98,who:'여자',actor:'heroine',love:'우산 돌려주러 왔어요.',fear:'안에 계시죠?'}
 ];
+let bubbleMetrics=null,copyHeight=null;
 function dialogue(t){
   const bubble=el('dialogue-bubble'),entry=speech.find(s=>t>=s.from&&t<s.to&&(!s.reverseOnly||fear));
   if(!entry){bubble.hidden=true;return;}
@@ -320,8 +342,24 @@ function dialogue(t){
   const text=Array.isArray(words)?words[beat]:words;
   const speaker=el('dialogue-speaker'),line=el('dialogue-text');
   if(speaker.textContent!==entry.who)speaker.textContent=entry.who;
-  if(line.textContent!==text)line.textContent=text;
+  if(line.textContent!==text){
+    line.textContent=text;
+    bubbleMetrics=null;
+  }
   bubble.hidden=false;
+  bubbleMetrics??=bubble.getBoundingClientRect();
+  const {width,height}=bubbleMetrics;
+  const actor=slots.get(entry.actor)?.pose||slots.get('heroine')?.pose;
+  if(!actor){bubble.hidden=true;return;}
+  const headX=offsetX+(actor.x+actor.w*.52)*scale;
+  const headY=viewTop+offsetY+(actor.y+actor.h*.13)*scale;
+  const margin=viewWidth<=700?12:22;
+  const left=clamp(headX-width/2,margin,Math.max(margin,viewWidth-width-margin-12));
+  copyHeight??=el('story-copy').offsetHeight;
+  const copyBottom=copyTop+copyHeight;
+  const top=clamp(headY-height-20,copyBottom+12,innerHeight-height-18);
+  bubble.style.transform=`translate3d(${left}px,${top}px,0)`;
+  bubble.style.setProperty('--tail',clamp(headX-left,14,width-14)+'px');
   const within=Array.isArray(words)?progress*words.length-beat:progress;
   bubble.style.opacity=String(smooth(phase(within,0,.17))*(1-smooth(phase(within,.83,1))));
   bubble.dataset.scene=String(Math.floor(t));
@@ -347,8 +385,11 @@ function render(){
     const chapter=el('chapter'),narrative=el('narrative');
     const title=fear?row.fearTitle:row.title;
     const line=(fear?row.fear:row.love)[p<.5?0:1];
-    if(chapter.textContent!==title)chapter.textContent=title;
-    if(narrative.textContent!==line)narrative.textContent=line;
+    if(chapter.textContent!==title||narrative.textContent!==line){
+      chapter.textContent=title;
+      narrative.textContent=line;
+      copyHeight=null;
+    }
     const textFade=smooth(clamp(Math.min(p,1-p)/.14))
       *(i>=4?smooth(phase(p,.13,.30)):1)
       *(i>=3&&i<8?1-smooth(phase(p,.80,.91)):1);
@@ -370,8 +411,19 @@ function jump(i,p=.4){el('ending').hidden=true;scrollTo({top:mapPace(i+p,'time',
 function reset(){resetting=true;fear=false;armed=false;lastY=0;document.body.classList.remove('reverse');el('perspective').textContent='그녀의 이야기';el('ending').hidden=true;document.title='우산을 돌려주는 날';navButtons.forEach((b,i)=>b.setAttribute('aria-label',STORY[i].title));seek(0);render();}
 const navButtons=STORY.map((row,i)=>{const b=document.createElement('button');b.type='button';b.setAttribute('aria-label',row.title);b.innerHTML='<span aria-hidden="true"></span>';b.onclick=()=>jump(i);el('scene-nav').append(b);return b;});
 el('start').onclick=()=>jump(0);el('restart').onclick=reset;el('replay').onclick=()=>{reset();el('start').focus({preventScroll:true});};el('turn-btn').onclick=()=>{setMode();jump(8,.65);};
-function resize(){el('scroll-space').style.height=(length*unit()+innerHeight)+'px';const top=lastDistance*unit();scrollTrigger?.refresh();seek(top);requestRender();}
+function measureView(){
+  const viewport=el('visual');
+  viewWidth=viewport.clientWidth;
+  viewHeight=viewport.clientHeight;
+  viewTop=viewport.offsetTop;
+  copyTop=parseFloat(getComputedStyle(el('copy-pane')).paddingTop)||0;
+  bubbleMetrics=null;
+  copyHeight=null;
+}
+function resize(){measureView();el('scroll-space').style.height=(length*unit()+innerHeight)+'px';const top=lastDistance*unit();scrollTrigger?.refresh();seek(top);requestRender();}
 history.scrollRestoration='manual';
+measureView();
+document.fonts?.ready.then(()=>{bubbleMetrics=null;copyHeight=null;requestRender();});
 el('scroll-space').style.height=(length*unit()+innerHeight)+'px';
 if(!reduced&&globalThis.gsap&&globalThis.ScrollTrigger){
   gsap.registerPlugin(ScrollTrigger);
@@ -383,7 +435,7 @@ if(!reduced&&globalThis.gsap&&globalThis.ScrollTrigger){
       trigger:el('scroll-space'),
       start:0,
       end:()=> length*unit(),
-      scrub:.24
+      scrub:.28
     }
   }).scrollTrigger;
 }
