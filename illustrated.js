@@ -13,7 +13,7 @@ const strayPhones=new Set(['3:5','3:61','3:69']);
 const sharedActors=new Set(['heroine','single-man']);
 const sceneSlot=(section,role)=>sharedActors.has(role)?role:section+"-"+role;
 const sky=[167,211,222], night=[0,32,41], reverseCafe=[5,85,80];
-const frameTimes={1:[-INTRO_OFFSET,.2,.6,.95,1.35,1.95,3.1,3.45,3.8],2:[4.04,4.3,4.65,4.98],3:[5.08,5.38,5.66,5.95],4:[6.04,6.25,6.4,6.55,6.7,6.93],5:[7.05,7.28,7.48,7.68,7.94],6:[8.03,8.15,8.27,8.4,8.53,8.67,8.8,8.94]};
+const frameTimes={1:[-INTRO_OFFSET,.2,.6,.95,1.35,1.95,3.1,3.45,3.8],2:[4.04,4.3,4.56,4.72],3:[5.08,5.38,5.66,5.95],4:[6.04,6.25,6.4,6.55,6.7,6.93],5:[7.05,7.28,7.48,7.68,7.94],6:[8.03,8.15,8.27,8.4,8.53,8.67,8.8,8.94]};
 const GIRLS=new Set([98,99,100,101,102,110,115,129,146,147,148,150,151]);
 const MEN=new Set([94,95,104,111,138,139,140]);
 const BACKGROUNDS=new Set([103,107,108,109,116,133,134,135,145]);
@@ -35,7 +35,10 @@ function addPace(time,rate=1){
 }
 for(let next=1;next<=9;next++){
   addPace(next-.39);
-  addPace(next-SCENE_EDGE,3.1);
+  if(next===5){
+    addPace(4.72,2);
+    addPace(next-SCENE_EDGE,14);
+  }else addPace(next-SCENE_EDGE,3.1);
   if(next>=4&&next<=8){
     addPace(next+SCENE_EDGE,1.5);
   }
@@ -225,6 +228,8 @@ function drawScene(t){
     scale=Math.max(scale,height*.70/H);
     if(hero){focus=hero.x+hero.w*.54;if(man)focus=mix(focus,man.x+man.w*.5,.4*(man.alpha??1));}
     if(phone)focus=mix(focus,phone.x+phone.w*.5,.5*scenePresence(t,4));
+    const signalFocus=smooth(phase(t,4.54,4.72))*(1-smooth(phase(t,4.76,5.12)));
+    focus=mix(focus,3060,signalFocus);
     focus=mix(focus,2750,.4*scenePresence(t,5));
     focus=mix(focus,2600,.3*scenePresence(t,8));
     focus=clamp(focus,width/(2*scale),W-width/(2*scale));
@@ -293,14 +298,21 @@ function drawScene(t){
   el('world').style.transform=`translate(${offsetX}px,${offsetY}px) scale(${scale})`;
   el('stage').dataset.section=String(scene.section);
   renderPhone(t,slots.get('2-phone')?.pose);
+  signalHearts.hidden=reduced||fear||t<4.70||t>=4.98;
+  el('stage').classList.toggle('is-knocking',!reduced&&t>=8.83);
 }
+const signalHearts=document.createElement('div');
+signalHearts.id='signal-hearts';
+signalHearts.hidden=true;
+signalHearts.innerHTML='<span class="signal-heart">♥</span><span class="signal-heart">♥</span><span class="signal-heart">♥</span>';
+ensurePanel(2).art.append(signalHearts);
 const overlay=document.createElement('div');overlay.id='phone-messages-overlay';ensurePanel(2).art.append(overlay);
 overlay.innerHTML='<div class="phone-messages"><span class="phone-label">그 사람</span><span class="message received">개인적인 연락은<br>하지 말아주세요.</span><span class="message sent">지금 뭐 해요?</span><span class="message sent">저는 카페 왔어요.</span><span class="message sent">오늘은 뭐 했어요?</span><span class="message unread">답장 0</span></div>';
 function renderPhone(t,n){
   if(t<4||t>=5||!n){overlay.style.display='none';return;}
   overlay.style.display='block';
-  overlay.style.opacity=String(smooth(phase(t,4,4.24))*(1-smooth(phase(t,4.8,5))));overlay.style.left=(n.x+n.w*.236)+'px';overlay.style.top=(n.y+n.h*.25)+'px';overlay.style.width=(n.w*.497)+'px';overlay.style.height=(n.h*.47)+'px';overlay.style.zIndex=String(n.z+1);
-  const content=overlay.firstElementChild;content.style.width=(n.w*.497)+'px';content.style.height=(n.h*.47)+'px';
+  overlay.style.opacity=String(smooth(phase(t,4,4.24))*(1-smooth(phase(t,4.8,5))));overlay.style.left=(n.x+n.w*.236)+'px';overlay.style.top=(n.y+n.h*.25)+'px';overlay.style.width=(n.w*.497)+'px';overlay.style.height=(n.h*.57)+'px';overlay.style.zIndex=String(n.z+1);
+  const content=overlay.firstElementChild;content.style.width=(n.w*.497)+'px';content.style.height=(n.h*.57)+'px';
   const p=t-4;overlay.querySelector('.received').style.display=fear?'block':'none';
   overlay.querySelectorAll('.sent').forEach((s,i)=>{s.style.opacity=String(phase(p,.04+i*.16,.16+i*.16));});
   overlay.querySelector('.unread').style.display=fear?'block':'none';
@@ -323,26 +335,24 @@ function weather(t){
   move(snow,snowOpacity,173,113,.17);
 }
 const speech=[
-  {from:1.08,to:1.95,who:'남자',actor:'single-man',love:'우산 두 개 있어요.\n이거 쓰고 가세요.'},
-  {from:2.02,to:2.46,who:'여자',actor:'heroine',love:'그럼 언제 돌려드리면 돼요?'},
-  {from:2.46,to:2.98,who:'남자',actor:'single-man',love:'이 카페 거의 매일 와요.\n편할 때 두고 가세요.'},
-  {from:3.02,to:3.8,who:'여자',actor:'heroine',love:'고마워서 그런데,\n전화번호라도 알려주세요.',fear:['전화번호라도…','번호만 알려주시면…','한 번만요.']},
-  {from:4.18,to:4.92,who:'남자',actor:'2-phone',fear:'개인적으로 연락하지\n않으셨으면 좋겠어요.',reverseOnly:true},
-  {from:5.55,to:5.92,who:'여자',actor:'heroine',love:'생일 축하해요.'},
-  {from:6.65,to:6.94,who:'여자',actor:'heroine',love:'같이 첫눈 보고 싶었어요.',fear:'기다리고 있었어요.'},
-  {from:7.65,to:7.94,who:'여자',actor:'heroine',love:'여기서 또 만나네요!',fear:'이 길로 가시는구나.'},
-  {from:8.7,to:8.98,who:'여자',actor:'heroine',love:'우산 돌려주러 왔어요.',fear:'안에 계시죠?'}
+  {from:1.08,to:1.95,actor:'single-man',love:'우산 두 개 있어요.\n이거 쓰고 가세요.'},
+  {from:2.02,to:2.46,actor:'heroine',love:'그럼 언제 돌려드리면 돼요?'},
+  {from:2.46,to:2.98,actor:'single-man',love:'이 카페 거의 매일 와요.\n편할 때 두고 가세요.'},
+  {from:3.02,to:3.8,actor:'heroine',love:'고마워서 그런데,\n전화번호라도 알려주세요.',fear:['전화번호라도…','번호만 알려주시면…','한 번만요.']},
+  {from:5.55,to:5.92,actor:'heroine',love:'생일 축하해요.'},
+  {from:6.65,to:6.94,actor:'heroine',love:'같이 첫눈 보고 싶었어요.',fear:'기다리고 있었어요.'},
+  {from:7.65,to:7.94,actor:'heroine',love:'여기서 또 만나네요!',fear:'이 길로 가시는구나.'},
+  {from:8.7,to:8.98,actor:'heroine',love:'우산 돌려주러 왔어요.',fear:'안에 계시죠?'}
 ];
 let bubbleMetrics=null,copyHeight=null;
 function dialogue(t){
-  const bubble=el('dialogue-bubble'),entry=speech.find(s=>t>=s.from&&t<s.to&&(!s.reverseOnly||fear));
+  const bubble=el('dialogue-bubble'),entry=speech.find(s=>t>=s.from&&t<s.to);
   if(!entry){bubble.hidden=true;return;}
   const words=fear?(entry.fear||entry.love):entry.love;
   const progress=phase(t,entry.from,entry.to);
   const beat=Array.isArray(words)?Math.min(words.length-1,Math.floor(progress*words.length)):0;
   const text=Array.isArray(words)?words[beat]:words;
-  const speaker=el('dialogue-speaker'),line=el('dialogue-text');
-  if(speaker.textContent!==entry.who)speaker.textContent=entry.who;
+  const line=el('dialogue-text');
   if(line.textContent!==text){
     line.textContent=text;
     bubbleMetrics=null;
@@ -366,7 +376,7 @@ function dialogue(t){
   bubble.dataset.scene=String(Math.floor(t));
 }
 function setMode(){
-  if(fear)return;fear=true;document.body.classList.add('reverse');el('perspective').textContent='그의 이야기';document.title='같은 우산, 다른 기억';
+  if(fear)return;fear=true;document.body.classList.add('reverse');document.title='같은 우산, 다른 기억';
   navButtons.forEach((b,i)=>b.setAttribute('aria-label',STORY[i].fearTitle));
 }
 function render(){
@@ -409,7 +419,7 @@ function render(){
 }
 function requestRender(){if(!pending){pending=true;requestAnimationFrame(render);}}
 function jump(i,p=.4){el('ending').hidden=true;scrollTo({top:mapPace(i+p,'time','distance')*unit(),behavior:reduced?'instant':'smooth'});}
-function reset(){resetting=true;fear=false;armed=false;lastY=0;document.body.classList.remove('reverse');el('perspective').textContent='그녀의 이야기';el('ending').hidden=true;document.title='우산을 돌려주는 날';navButtons.forEach((b,i)=>b.setAttribute('aria-label',STORY[i].title));seek(0);render();}
+function reset(){resetting=true;fear=false;armed=false;lastY=0;document.body.classList.remove('reverse');el('ending').hidden=true;document.title='우산을 돌려주는 날';navButtons.forEach((b,i)=>b.setAttribute('aria-label',STORY[i].title));seek(0);render();}
 const navButtons=STORY.map((row,i)=>{const b=document.createElement('button');b.type='button';b.setAttribute('aria-label',row.title);b.innerHTML='<span aria-hidden="true"></span>';b.onclick=()=>jump(i);el('scene-nav').append(b);return b;});
 el('start').onclick=()=>jump(0);el('restart').onclick=reset;el('replay').onclick=()=>{reset();el('start').focus({preventScroll:true});};el('turn-btn').onclick=()=>{setMode();jump(8,.65);};
 function measureView(){
